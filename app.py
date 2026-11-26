@@ -52,11 +52,29 @@ def pick_list(rs, cat="전체", where="전체", budget=None):
     return sorted(out, key=lambda rm: (low(rm) is None, low(rm) or 0, rm[0]["name"]))
 
 
-DELIVERY = DATA.get("delivery", {}).get("restaurants", [])  # crawl.py가 모은 경기대 3km 안 음식점
+def verified_delivery(restaurants, sources):
+    """거리 검색 결과와 주문 확인 목록을 지점 ID로 연결한다."""
+    verified = {
+        place_id: {"app": source["app"], "order_url": source["order_url"],
+                   "source_url": evidence, "menus": source["menus"]}
+        for source in sources if source["menus"] and source["order_url"]
+        for place_id, evidence in source["stores"].items() if evidence
+    }
+    return sorted(
+        ({**r, **verified[pid]} for r in restaurants
+         if (pid := urllib.parse.urlsplit(r["url"]).path.strip("/")) in verified),
+        key=lambda r: r["dist"],
+    )
+
+
+DELIVERY = verified_delivery(
+    DATA.get("delivery", {}).get("restaurants", []),
+    json.loads((DIR / "delivery_verified.json").read_text("utf-8")),
+)
 
 
 def delivery_list(rs, cat="전체", max_m=3000):
-    """배달 고르기: 종류·거리로 거른 음식점 (가까운 순 그대로)."""
+    """확인된 배달 식당 중 종류·거리로 거른 음식점."""
     return [r for r in rs if (cat == "전체" or r["category"] == cat) and r["dist"] <= max_m]
 
 
@@ -1686,38 +1704,43 @@ def main():
                 st.markdown('<span class="mode-marker"></span>', unsafe_allow_html=True)
                 st.button(f"**근처에서 먹어요**\n\n교내 학식과 정문·후문 식당 {len(places)}곳에서 메뉴까지 골라요",
                           key="mode_near", use_container_width=True, on_click=lambda: ss.__setitem__("pk_mode", "근처"))
-                st.button(f"**오늘은 배달**\n\n경기대에서 3km 안, 배달 가능한 음식점 {len(DELIVERY):,}곳에서 골라요",
+                st.button(f"**오늘은 배달**\n\n배달 주문이 확인된 {len(DELIVERY):,}곳에서 골라요",
                           key="mode_dl", use_container_width=True, on_click=lambda: ss.__setitem__("pk_mode", "배달"))
         elif mode == "배달":
-            page_head("오늘은 배달", f"경기대에서 3km 안 음식점 {len(DELIVERY):,}곳 · 카카오맵 기준")
+            page_head("오늘은 배달", f"배달 주문 확인 {len(DELIVERY):,}곳 · 경기대 기준 3km 이내")
             st.button("← 근처에서 먹기로 바꾸기", key="mode_back_dl", on_click=lambda: ss.pop("pk_mode", None))
             dcat = chips_radio("종류", ["전체"] + [c for c in CATS if c != "학식"], key="dl_cat", scroll=True)
-            dist_lbl = chips_radio("거리", ["1km 안", "2km 안", "3km 안"], key="dl_dist")
+            dist_lbl = chips_radio("거리", ["3km 안", "2km 안", "1km 안"], key="dl_dist")
             dl = delivery_list(DELIVERY, dcat, {"1km 안": 1000, "2km 안": 2000, "3km 안": 3000}[dist_lbl])
             if ss.get("dl_filter") != (dcat, dist_lbl):  # 조건 바뀌면 다시 20곳부터
                 ss.dl_filter, ss.dl_n, ss.dl_pick = (dcat, dist_lbl), 20, None
             a_, b_ = st.columns([3, 1])
             a_.markdown(f'<div class="sec" style="margin-top:14px">{len(dl):,}곳<small>가까운 순</small></div>', unsafe_allow_html=True)
             if b_.button("랜덤", key="dl_rand", disabled=not dl, use_container_width=True):
-                ss.dl_pick = random.choice(dl)
-            pick = ss.get("dl_pick")
+                r = random.choice(dl)
+                ss.dl_pick = (r["url"], random.choice(r["menus"]))
+            selected = ss.get("dl_pick")
+            if isinstance(selected, tuple):
+                pick = next((r for r in dl if r["url"] == selected[0] and selected[1] in r["menus"]), None)
+            else:
+                pick = None
             if pick:
-                st.markdown(f'<div class="result"><div class="k">오늘은 이거 시켜요</div><div class="n">{e(pick["name"])}</div>'
-                            f'<div style="margin-top:6px"><span class="chip brand">{e(pick["sub"] or pick["category"])}</span>'
+                st.markdown(f'<div class="result"><div class="k">오늘은 이거 시켜요</div><div class="n">{e(selected[1])}</div>'
+                            f'<div style="margin-top:6px"><span class="chip brand">{e(pick["name"])}</span>'
                             f'<span class="chip">{pick["dist"] / 1000:.1f}km</span></div></div>', unsafe_allow_html=True)
-                st.link_button("카카오맵에서 메뉴·전화 보기", pick["url"], type="primary", use_container_width=True)
+                st.link_button(f'{pick["app"]}에서 확인', pick["order_url"], type="primary", use_container_width=True)
             if not dl:
-                st.markdown('<div class="card empty">조건에 맞는 음식점이 없어요.<br>거리를 넓혀보세요.</div>', unsafe_allow_html=True)
+                st.markdown('<div class="card empty">조건에 맞는 배달 확인 식당이 없어요.<br>거리나 종류를 바꿔보세요.</div>', unsafe_allow_html=True)
             else:
                 st.markdown('<div class="card">' + "".join(
                     f'<div class="row"><div><div class="n">{e(r["name"])}</div>'
-                    f'<div class="s">{e(r["sub"] or r["category"])} · {e(r["address"].split(" ", 2)[-1] if r["address"] else "")}</div></div>'
-                    f'<div class="p"><a href="{e(r["url"])}" target="_blank" rel="noopener">{r["dist"] / 1000:.1f}km ›</a></div></div>'
+                    f'<div class="s">{e(" · ".join(r["menus"]))} · <a href="{e(r["source_url"])}" target="_blank" rel="noopener">매장 정보</a></div></div>'
+                    f'<div class="p"><a href="{e(r["order_url"])}" target="_blank" rel="noopener">{e(r["app"])} ›</a><br>{r["dist"] / 1000:.1f}km</div></div>'
                     for r in dl[:ss.dl_n]) + "</div>", unsafe_allow_html=True)
                 if len(dl) > ss.dl_n:
                     st.button(f"더 보기 ({len(dl) - ss.dl_n:,}곳 남음)", key="dl_more", use_container_width=True,
                               on_click=lambda: ss.__setitem__("dl_n", ss.dl_n + 20))
-            st.caption("메뉴와 가격은 카카오맵·배달앱에서 확인하세요. 실제 배달 가능 여부는 가게마다 달라요.")
+            st.caption("배달을 받는다고 확인된 지점과 공식 대표 메뉴만 표시합니다. 받을 주소, 영업시간, 재고와 최종 가격은 주문 앱에서 확인해 주세요.")
         else:
             st.button("← 배달로 바꾸기", key="mode_back_near", on_click=lambda: ss.pop("pk_mode", None))
             page_head("고르기", "종류와 예산을 정하면 갈 만한 곳만 추려 드려요")

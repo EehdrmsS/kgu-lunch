@@ -1,0 +1,29 @@
+[
+  {
+    "app": "교촌치킨 공식 주문",
+    "order_url": "https://m.kyochon.com/menu/menu_list",
+    "menu_source": "https://www.kyochon.com/menu/chicken.asp?code=4",
+    "menus": [
+      "허니콤보",
+      "허니순살"
+    ],
+    "stores": {
+      "8707747": "https://www.kyochon.com/shop/domestic_sch.asp?shop_id=834",
+      "10142239": "https://www.kyochon.com/shop/domestic_sch.asp?shop_id=1038",
+      "10143048": "https://www.kyochon.com/shop/domestic_sch.asp?shop_id=556",
+      "27002788": "https://www.kyochon.com/shop/domestic_sch.asp?shop_id=1237"
+    }
+  },
+  {
+    "app": "도미노피자 공식 주문",
+    "order_url": "https://web.dominos.co.kr/goods/list?dsp_ctgr=C0101",
+    "menu_source": "https://web.dominos.co.kr/goods/list?dsp_ctgr=C0104",
+    "menus": [
+      "포테이토 피자",
+      "페퍼로니 피자"
+    ],
+    "stores": {
+      "27006959": "https://web.dominos.co.kr/branch/gpsLsm"
+    }
+  }
+]

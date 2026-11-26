@@ -400,7 +400,12 @@ crawl.fetch = _real_fetch
 # 배달 고르기: 종류·거리로 거르고 가까운 순 유지
 _dl = [{"category": "한식", "dist": 300}, {"category": "중식", "dist": 900}, {"category": "한식", "dist": 2500}]
 assert app.delivery_list(_dl, "한식", 1000) == [_dl[0]] and app.delivery_list(_dl) == _dl and app.delivery_list(_dl, "양식") == []
-assert len(app.DELIVERY) > 1000 and all(r["dist"] <= 3000 for r in app.DELIVERY)
+assert app.DELIVERY and all(r["dist"] <= 3000 and r["menus"] and r["source_url"] for r in app.DELIVERY)
+sources = [{"app": "주문 앱", "order_url": "https://order.example/", "menus": ["메뉴"],
+            "stores": {"10": "https://order.example/shop/10", "12": ""}}]
+candidates = [{"name": "같은 이름", "url": f"https://place.map.kakao.com/{i}", "dist": 800}
+              for i in (10, 11, 12)]
+assert [r["url"] for r in app.verified_delivery(candidates, sources)] == [candidates[0]["url"]]
 # 제목 단어 교체: 첫 단어로 끝나고(이음매 없음), 이름은 이스케이프, 움직임 줄이기 대응
 h = app.word_roller(["점심 뭐 먹지", "<b>떡볶이?", "라면?"])
 assert h.count("<i>") == 4 and h.endswith("<i>점심 뭐 먹지</i></span></span>") and "&lt;b&gt;" in h and "<b>" not in h

@@ -106,9 +106,14 @@ assert not at2.exception, at2.exception
 assert {b.key for b in at2.button} >= {"mode_near", "mode_dl"}
 at2.button(key="mode_dl").click(); at2.run()
 assert not at2.exception, at2.exception
-assert "오늘은 배달" in " ".join(m.value for m in at2.markdown) and any(b.key == "dl_more" for b in at2.button)
+delivery_md = " ".join(m.value for m in at2.markdown)
+assert "오늘은 배달" in delivery_md and "허니콤보" in delivery_md and "페퍼로니 피자" in delivery_md
+assert "샐리박스 경기대점" not in delivery_md and "카카오맵" not in delivery_md
 at2.button(key="dl_rand").click(); at2.run()
 assert "오늘은 이거 시켜요" in " ".join(m.value for m in at2.markdown)
+assert at2.session_state["dl_pick"][1] in ("허니콤보", "허니순살", "포테이토 피자", "페퍼로니 피자")
+at2.radio(key="dl_dist").set_value("1km 안"); at2.run()
+assert at2.button(key="dl_rand").disabled and at2.session_state["dl_pick"] is None
 at2.button(key="mode_back_dl").click(); at2.run()
 at2.button(key="mode_near").click(); at2.run()
 more = [b for b in at2.button if b.label.startswith("더 보기")]
