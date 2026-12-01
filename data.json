@@ -2790,7 +2790,7 @@
   "restaurant": "감성코어",
   "start": "2026-11-30",
   "end": "2026-12-05",
-  "pdf": "https://www.kyonggi.ac.kr/data/WAS_DATA/cmmAtchmnfl/TnRstrntMenu/20261127/20261127023628940_e7V1.pdf",
+  "pdf": "https://www.kyonggi.ac.kr/data/WAS_DATA/cmmAtchmnfl/TnRstrntMenu/20261130/20261130013642641_uHx8.pdf",
   "days": {
    "2026-11-30": [
     "쌀밥",
@@ -2826,14 +2826,14 @@
    ],
    "2026-12-04": [
     "쌀밥",
-    "해물순두부",
+    "콩나물국",
     "지코바치킨(라면사리)",
     "연두부",
     "밑반찬",
     "배추김치"
    ]
   },
-  "fetched": "2026-11-30"
+  "fetched": "2026-12-01"
  },
  "dorm_weekly": {
   "url": "https://dorm.kyonggi.ac.kr:446/Khostel/mall_main.php?viewform=B0001_foodboard_list&board_no=1",
@@ -8777,7 +8777,7 @@
    {
     "name": "오레노카츠 광교중앙역점",
     "category": "일식·아시안",
-    "sub": "돈까스,우동",
+    "sub": "오레노카츠",
     "lat": 37.2892170571447,
     "lng": 127.051275801296,
     "address": "경기 수원시 영통구 도청로66번길 6",
@@ -12812,6 +12812,16 @@
     "lng": 127.00955920048888,
     "address": "경기 수원시 장안구 송원로 83",
     "url": "http://place.map.kakao.com/7900486",
+    "dist": 2417
+   },
+   {
+    "name": "이이",
+    "category": "일식·아시안",
+    "sub": "일식",
+    "lat": 37.2878206197783,
+    "lng": 127.015559056473,
+    "address": "경기 수원시 팔달구 정조로892번길 9",
+    "url": "http://place.map.kakao.com/1208930819",
     "dist": 2417
    },
    {
