@@ -2833,7 +2833,7 @@
     "배추김치"
    ]
   },
-  "fetched": "2026-12-03"
+  "fetched": "2026-12-04"
  },
  "dorm_weekly": {
   "url": "https://dorm.kyonggi.ac.kr:446/Khostel/mall_main.php?viewform=B0001_foodboard_list&board_no=1",
@@ -11625,16 +11625,6 @@
     "dist": 2334
    },
    {
-    "name": "한우갑",
-    "category": "한식",
-    "sub": "육류,고기",
-    "lat": 37.28763948746389,
-    "lng": 127.05686817330603,
-    "address": "경기 수원시 영통구 도청로18번길 26",
-    "url": "http://place.map.kakao.com/26089461",
-    "dist": 2334
-   },
-   {
     "name": "북문옥동이",
     "category": "중식",
     "sub": "중국요리",
@@ -11982,6 +11972,16 @@
     "lng": 127.015773462813,
     "address": "경기 수원시 팔달구 정조로906번길 22",
     "url": "http://place.map.kakao.com/1686067322",
+    "dist": 2356
+   },
+   {
+    "name": "한우갑 광교점",
+    "category": "한식",
+    "sub": "육류,고기",
+    "lat": 37.28764382853365,
+    "lng": 127.05720874506227,
+    "address": "경기 수원시 영통구 도청로18번길 26",
+    "url": "http://place.map.kakao.com/26089461",
     "dist": 2356
    },
    {
@@ -17113,6 +17113,16 @@
     "address": "경기 수원시 팔달구 아주로 37",
     "url": "http://place.map.kakao.com/1204292820",
     "dist": 2652
+   },
+   {
+    "name": "산더미미성돼지국밥 아주대점",
+    "category": "한식",
+    "sub": "국밥",
+    "lat": 37.27822636964387,
+    "lng": 127.04410151166908,
+    "address": "경기 수원시 영통구 아주로 38",
+    "url": "http://place.map.kakao.com/1772027690",
+    "dist": 2653
    },
    {
     "name": "은방울꽃",
@@ -22253,6 +22263,16 @@
     "address": "경기 수원시 장안구 정조로1088번길 24",
     "url": "http://place.map.kakao.com/149733486",
     "dist": 2919
+   },
+   {
+    "name": "제주어멍",
+    "category": "한식",
+    "sub": "한식",
+    "lat": 37.2945864339151,
+    "lng": 127.068849657208,
+    "address": "경기 수원시 영통구 법조로149번길 88",
+    "url": "http://place.map.kakao.com/31373893",
+    "dist": 2920
    },
    {
     "name": "리블럽",
