@@ -426,4 +426,9 @@ assert not app.can_see_account(p13, "k3", "13:00") and not app.can_see_account(p
 app.request_join(s13, "z1", "k4"); assert not app.can_see_account(p13, "k4", "13:00")  # 수락 대기 중이면 못 봄
 app.log_account_view(s13, "k1", "철수", "z1", "2026-11-12T12:05"); assert ac["log"][-1]["who"] == "철수"
 assert app.delete_account(s13, "k1") is None and "acct" not in s13["profiles"]["k1"]
+# 미니게임 결과: 새 값만, 후보 안의 곳만
+assert app.game_result({"pick": "a", "n": 1}, None, ("a", "b")) == "a"
+assert app.game_result({"pick": "a", "n": 1}, 1, ("a", "b")) is None  # 이미 처리한 값
+assert app.game_result({"pick": "z", "n": 2}, 1, ("a", "b")) is None  # 후보가 바뀐 뒤 남은 예전 값
+assert app.game_result(None, None, ("a",)) is None and len(app.GAMES) == 7
 print("ok")

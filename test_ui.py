@@ -109,8 +109,17 @@ assert not at2.exception, at2.exception
 assert "오늘은 배달" in " ".join(m.value for m in at2.markdown) and any(b.key == "dl_more" for b in at2.button)
 at2.button(key="dl_rand").click(); at2.run()
 assert "오늘은 이거 시켜요" in " ".join(m.value for m in at2.markdown)
+at2.toggle(key="dlg_on").set_value(True); at2.run()  # 배달에서도 미니게임
+assert not at2.exception, at2.exception
+assert at2.radio(key="dlg_kind").options == _app.GAMES
 at2.button(key="mode_back_dl").click(); at2.run()
 at2.button(key="mode_near").click(); at2.run()
+at2.toggle(key="pkg_on").set_value(True); at2.run()  # 근처: 미니게임 후보 8곳 + 게임 바꾸기
+for g in ("사다리타기", "해적룰렛"):
+    at2.radio(key="pkg_kind").set_value(g); at2.run()
+    assert not at2.exception, at2.exception
+assert len(at2.session_state["pkg_pool"]) == 8 and any(b.key == "pkg_reroll" for b in at2.button)
+at2.toggle(key="pkg_on").set_value(False); at2.run()
 more = [b for b in at2.button if b.label.startswith("더 보기")]
 assert more and sum(bool(b.key) and b.key.startswith("pk|") for b in at2.button) == 20
 more[0].click()

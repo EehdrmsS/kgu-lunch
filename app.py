@@ -60,6 +60,16 @@ def delivery_list(rs, cat="전체", max_m=3000):
     return [r for r in rs if (cat == "전체" or r["category"] == cat) and r["dist"] <= max_m]
 
 
+GAMES = ["돌림판", "룰렛", "핀볼", "뽑기", "해적룰렛", "악어이빨", "사다리타기"]
+
+
+def game_result(value, seen, allowed):
+    """미니게임 컴포넌트 값 {pick, n} → 새로 뽑힌 후보 이름, 이미 처리했거나 후보 밖이면 None"""
+    if not isinstance(value, dict) or value.get("n") == seen or value.get("pick") not in allowed:
+        return None
+    return value["pick"]
+
+
 def word_roller(words, hold=2.2, move=0.4):
     """제목 단어 교체 연출: words를 차례로 위로 밀어 올리며 바꿔 보여주는 HTML+CSS (자바스크립트 없음).
     첫 단어를 끝에 한 번 더 붙여 이음매 없이 반복. 움직임 줄이기 설정이면 첫 단어만."""
@@ -1188,6 +1198,7 @@ def main():
     import streamlit as st
     import streamlit.components.v1 as components
     cookie_bridge = components.declare_component("cookie_bridge", path=str(DIR / "cookie_bridge"))
+    minigame = components.declare_component("minigame", path=str(DIR / "minigame"))
 
     st.set_page_config(page_title="경기대 점심 뭐먹지", page_icon="🍚", layout="centered", initial_sidebar_state="collapsed")
     st.markdown(APP_CSS, unsafe_allow_html=True)
@@ -1308,6 +1319,29 @@ def main():
         with st.container():
             st.markdown(f'<span class="chips-marker{" scroll" if scroll else ""}"></span>', unsafe_allow_html=True)
             return st.radio(label_, options, key=key, horizontal=True, label_visibility="collapsed")
+
+    def game_panel(cands, key):
+        """미니게임으로 고르기: cands [(id, 보일 이름)] 중 최대 8곳을 후보로. 새로 뽑힌 id를 돌려줌."""
+        if len(cands) < 2 or not st.toggle("미니게임으로 고르기", key=f"{key}_on"):
+            return None
+        kind = chips_radio("게임", GAMES, key=f"{key}_kind", scroll=True)
+        sig = tuple(i for i, _ in cands)
+        if ss.get(f"{key}_sig") != sig:  # 조건이 바뀌면 후보를 새로
+            ss[f"{key}_sig"], ss[f"{key}_pool"] = sig, random.sample(cands, min(8, len(cands)))
+        pool = ss[f"{key}_pool"]
+        a_, b_ = st.columns([3, 1])
+        a_.caption(f"후보 {len(pool)}곳" + (f" (조건에 맞는 {len(cands)}곳 중 무작위)" if len(cands) > len(pool) else ""))
+        if len(cands) > len(pool):
+            b_.button("후보 바꾸기", key=f"{key}_reroll", use_container_width=True,
+                      on_click=lambda: ss.__setitem__(f"{key}_pool", random.sample(cands, len(pool))))
+        try:
+            v = minigame(game=kind, ids=[i for i, _ in pool], names=[n for _, n in pool], key=f"{key}_mg", default=None)
+        except Exception:  # shortcut: 컴포넌트를 못 띄우는 환경(pyarrow 없음)에선 게임만 건너뜀
+            return None
+        pick = game_result(v, ss.get(f"{key}_seen"), sig)
+        if pick:
+            ss[f"{key}_seen"] = v["n"]
+        return pick
 
     def result_card(r, m, key):
         st.markdown(f'<div class="result"><div class="k">오늘의 추천</div><div class="n">{e(m["name"].split(" (")[0])}</div>'
@@ -1700,6 +1734,9 @@ def main():
             a_.markdown(f'<div class="sec" style="margin-top:14px">{len(dl):,}곳<small>가까운 순</small></div>', unsafe_allow_html=True)
             if b_.button("랜덤", key="dl_rand", disabled=not dl, use_container_width=True):
                 ss.dl_pick = random.choice(dl)
+            won_ = game_panel([(n, n) for n in dict.fromkeys(r["name"] for r in dl)], "dlg")
+            if won_:
+                ss.dl_pick = next(r for r in dl if r["name"] == won_)
             pick = ss.get("dl_pick")
             if pick:
                 st.markdown(f'<div class="result"><div class="k">오늘은 이거 시켜요</div><div class="n">{e(pick["name"])}</div>'
@@ -1736,6 +1773,20 @@ def main():
             if b.button("랜덤", disabled=not lst, use_container_width=True):
                 i = random.randrange(len(lst))
                 ss.pk_sel, ss.pk_n = lst[i][0]["name"], max(ss.pk_n, i + 1)  # 뽑힌 곳이 목록 밖이면 거기까지 펼침
+            won_ = game_panel([(r["name"], label(r)) for r, _ in lst], "pkg")
+            if won_:
+                i = next(k for k, (r, _) in enumerate(lst) if r["name"] == won_)
+                ss.pk_sel, ss.pk_n, ss.pkg_won = won_, max(ss.pk_n, i + 1), won_
+            if ss.get("pkg_on") and ss.get("pkg_won") in by_name and ss.get("pkg_won") == ss.get("pk_sel"):
+                wr = by_name[ss.pkg_won]
+                st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(label(wr))}</div>'
+                            f'<div style="margin-top:6px"><span class="chip brand">{e(wr["category"])}</span>'
+                            f'<span class="chip">{e(wr.get("gate") or wr["where"])}</span></div></div>', unsafe_allow_html=True)
+                c1, c2, c3 = st.columns(3)
+                c1.button("메뉴판", key="pkg_menu", on_click=open_menu, args=(wr["name"],), use_container_width=True)
+                c2.button("여기로 결정", key="pkg_ok", on_click=decide, args=([wr["name"]],), use_container_width=True, type="primary")
+                c3.button("같이 먹기", key="pkg_party", use_container_width=True,
+                          on_click=go, args=(PAGES[3],), kwargs={"party_place": wr["name"]})
             if not lst:
                 st.markdown('<div class="card empty">조건에 맞는 식당이 없어요.<br>예산을 올리거나 위치를 전체로 바꿔보세요.</div>',
                             unsafe_allow_html=True)
