@@ -3,6 +3,7 @@ import base64
 import datetime
 import hmac
 import json
+import math
 import os
 import random
 import re
@@ -95,6 +96,65 @@ def word_roller(words, hold=2.2, move=0.4):
             f'.wroll i{{display:block;font-style:normal;color:var(--brand)}}.wroll i:first-child{{color:inherit}}'
             f'@media (prefers-reduced-motion:reduce){{.wroll>span{{animation:none}}}}</style>'
             f'<span class="wroll" aria-label="{e(words[0])}"><span>' + "".join(f"<i>{e(w)}</i>" for w in seq) + "</span></span>")
+
+
+def wheel_options(menus):
+    """같은 이름·가격을 한 칸으로 합치되 오늘 식단 정보는 표시할 수 있게 남긴다."""
+    options = {}
+    for menu in menus:
+        name = menu["name"].split(" (오늘:", 1)[0].strip()
+        if name and not name.endswith("(메뉴·가격은 카카오맵에서 확인)"):
+            options.setdefault((name, menu["price"]), menu)
+    return list(options.values())
+
+
+def wheel_html(menus, selected=None, spin=0, previous=None):
+    from html import escape
+
+    size = len(menus)
+    step = 360 / size
+    angle = (-step * (selected + 0.5)) % 360 if selected is not None else 0
+    colors = ("#285f57", "#85412a", "#465290", "#6f4378", "#285776", "#805323")
+    stops, labels = [], []
+    for i, menu in enumerate(menus):
+        color = colors[i % len(colors)]
+        stops.append(f"{color} {i * step:.6f}deg {(i + 1) * step:.6f}deg")
+        degrees = math.radians((i + 0.5) * step)
+        x, y = 50 + 32.67 * math.sin(degrees), 50 - 32.67 * math.cos(degrees)
+        if size > 32:
+            continue
+        name = menu["name"].split(" (오늘:", 1)[0]
+        label = (name[:6] + "…" if len(name) > 6 else name) if size <= 10 else str(i + 1)
+        labels.append(f'<span class="lw-label" style="left:{x:.3f}%;top:{y:.3f}%">{escape(label)}</span>')
+    prior_angle = (-step * (previous + 0.5)) % 360 if previous is not None else 0
+    start = prior_angle - (4 if angle >= prior_angle else 5) * 360
+    motion = f"animation:lunch-wheel-spin-{spin} 2.15s cubic-bezier(.18,.65,.16,1) both;" if spin else ""
+    reveal = f"animation:lunch-wheel-reveal-{spin} .2s 2.15s both;" if spin else ""
+
+    result = ""
+    if selected is not None:
+        menu = menus[selected]
+        result = (f'<div class="result lw-result" role="status" style="{reveal}">'
+                  f'<div class="k">돌림판이 고른 메뉴</div><div class="n">{escape(menu["name"])}</div>'
+                  f'<div>{won(menu["price"])}</div></div>')
+    return (f"""<style>
+        @keyframes lunch-wheel-spin-{spin} {{from {{transform:rotate({start:.6f}deg)}} to {{transform:rotate({angle:.6f}deg)}}}}
+        @keyframes lunch-wheel-reveal-{spin} {{from {{opacity:0}} to {{opacity:1}}}}
+        .lw {{position:relative;width:min(100%,300px);margin:12px auto;}}
+        .lw-pointer {{position:absolute;left:50%;top:-5px;z-index:1;transform:translateX(-50%);
+            width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;
+            border-top:22px solid #ffcd70;filter:drop-shadow(0 1px 2px #222);}}
+        .lw-disc {{position:relative;width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;}}
+        .lw-label {{position:absolute;transform:translate(-50%,-50%);color:#fff;
+            font:700 clamp(8px,2.7vw,12px) sans-serif;white-space:nowrap;}}
+        .lw-disc::after {{content:"";position:absolute;width:8%;aspect-ratio:1;left:46%;top:46%;
+            background:#fff3d3;border-radius:50%;}}
+        @media(prefers-reduced-motion:reduce) {{.lw-disc,.lw-result{{animation:none !important;}}}}
+        </style>"""
+        f'<div class="lw" aria-hidden="true"><span class="lw-pointer"></span>'
+        f'<div class="lw-disc" style="background:conic-gradient({",".join(stops)});'
+        f'transform:rotate({angle:.6f}deg);{motion}">'
+        f'{"".join(labels)}</div></div>' + result)
 
 
 def price_range(menus):
@@ -1211,6 +1271,37 @@ def main():
     st.markdown(APP_CSS, unsafe_allow_html=True)
     ss = st.session_state
     ss.setdefault("tray", {})
+
+    def render_menu_wheel(place, menus, mode, menu_url=None):
+        options = wheel_options(menus)
+        signature = (mode, place, tuple((m["name"], m["price"]) for m in options))
+        previous, selected = ss.get("menu_wheel", (None, None))
+        if previous != signature:
+            selected = None
+        ss.menu_wheel = (signature, selected)
+        st.caption(f"{place} · 후보 {len(options)}개")
+        if not options:
+            st.caption("확인된 메뉴가 없어 돌림판을 돌릴 수 없어요.")
+            if menu_url:
+                st.link_button("매장 메뉴 확인", menu_url, use_container_width=True)
+            return
+        if len(options) == 1:
+            only = options[0]
+            st.text(f'후보가 하나예요: {only["name"]} · {won(only["price"])}')
+            if menu_url:
+                st.link_button("매장 메뉴 확인", menu_url, use_container_width=True)
+            return
+        clicked = st.button("🎡 메뉴 돌림판 돌리기", key="menu_wheel_spin", use_container_width=True)
+        prior = selected
+        if clicked:
+            selected = random.randrange(len(options))
+            ss.menu_wheel_spins = ss.get("menu_wheel_spins", 0) + 1
+        ss.menu_wheel = (signature, selected)
+        spin = ss.menu_wheel_spins if clicked else 0
+        st.html(wheel_html(options, selected, spin=spin, previous=prior))
+        with st.expander("돌림판에 들어간 메뉴"):
+            st.text("\n".join(f"{i}. {m['name']} · {won(m['price'])}" for i, m in enumerate(options, 1)))
+
     if ss.get("nav") not in PAGES:  # 탭 이름이 바뀐 뒤 예전 값이 남아 있으면 초기화
         ss.pop("nav", None)
 
@@ -1729,7 +1820,19 @@ def main():
                             f'<div style="margin-top:6px"><span class="chip brand">{e(pick["name"])}</span>'
                             f'<span class="chip">{pick["dist"] / 1000:.1f}km</span></div></div>', unsafe_allow_html=True)
                 st.link_button(f'{pick["app"]}에서 확인', pick["order_url"], type="primary", use_container_width=True)
+            if dl:
+                with st.expander("🎡 식당을 골라 메뉴 돌림판 돌리기"):
+                    stores = {r["url"]: r for r in dl}
+                    store_url = st.selectbox("배달 식당 선택", list(stores), index=None,
+                                             format_func=lambda url: f'{stores[url]["name"]} · {stores[url]["dist"] / 1000:.1f}km',
+                                             key="wheel_delivery_store", placeholder="식당을 골라 주세요")
+                    if store_url in stores:
+                        r = stores[store_url]
+                        render_menu_wheel(r["name"], [{"name": name, "price": None} for name in r["menus"]], ("delivery", store_url))
+                    else:
+                        ss.pop("menu_wheel", None)
             if not dl:
+                ss.pop("menu_wheel", None)
                 st.markdown('<div class="card empty">조건에 맞는 배달 확인 식당이 없어요.<br>거리나 종류를 바꿔보세요.</div>', unsafe_allow_html=True)
             else:
                 st.markdown('<div class="card">' + "".join(
@@ -1762,6 +1865,8 @@ def main():
             if not lst:
                 st.markdown('<div class="card empty">조건에 맞는 식당이 없어요.<br>예산을 올리거나 위치를 전체로 바꿔보세요.</div>',
                             unsafe_allow_html=True)
+            if not any(r["name"] == ss.get("pk_sel") for r, _ in lst[:ss.pk_n]):
+                ss.pop("menu_wheel", None)
             for r, ms in lst[:ss.pk_n]:
                 sel = ss.get("pk_sel") == r["name"]
                 top = [m["name"].split(" (")[0] for m in sorted(ms, key=lambda m: m["price"] or 10**9)[:2]]
@@ -1777,6 +1882,8 @@ def main():
                         for m in rows[:8])
                         + (f'<div class="s" style="padding-top:8px">외 {len(rows) - 8}개는 메뉴판에서</div>' if len(rows) > 8 else "")
                         + f'<div class="crowdrow">{crowd_html(r)}</div></div>', unsafe_allow_html=True)
+                    with st.expander("🎡 이 식당 메뉴 돌림판"):
+                        render_menu_wheel(label(r), rows, ("near", r["name"]), r.get("url"))
                     c1, c2 = st.columns(2)
                     c1.button("여기로 결정", key=f"pk_ok|{r['name']}", type="primary", use_container_width=True,
                               on_click=decide, args=([r["name"]],))

@@ -137,3 +137,56 @@ next(b for b in at3.button if b.label == "손님(으)로 참여하기").click();
 party = next(p for p in json.load(open(os.environ["LUNCH_STATE"], encoding="utf-8"))["parties"] if p["id"] == "g1")
 assert [m["nick"] for m in party["members"]] == ["방장", "손님"] and party["members"][1]["name"].startswith("g")
 print("apptest ok")
+
+# 식당 선택 → 해당 메뉴만 추첨 → 다시 돌리기 → 식당을 바꾸면 이전 결과 삭제.
+wheel = AppTest.from_file("app.py", default_timeout=60).run()
+wheel.radio(key="nav").set_value("고르기").run()
+wheel.button(key="mode_near").click().run()
+places = [b.key for b in wheel.button if b.key and b.key.startswith("pk|")]
+assert len(places) >= 2
+wheel.button(key=places[0]).click().run()
+signature, selected = wheel.session_state["menu_wheel"]
+assert signature[0] == ("near", places[0][3:]) and selected is None
+options = signature[2]
+assert options
+for expected_spin in (1, 2):
+    wheel.button(key="menu_wheel_spin").click().run()
+    assert not wheel.exception, wheel.exception
+    assert wheel.session_state["menu_wheel"][0] == signature
+    assert 0 <= wheel.session_state["menu_wheel"][1] < len(options)
+    assert wheel.session_state["menu_wheel_spins"] == expected_spin
+wheel.button(key=places[1]).click().run()
+signature, selected = wheel.session_state["menu_wheel"]
+assert signature[0] == ("near", places[1][3:]) and selected is None
+wheel.button(key="mode_back_near").click().run()
+wheel.button(key="mode_dl").click().run()
+assert "menu_wheel_spin" not in {b.key for b in wheel.button}
+selector = wheel.selectbox(key="wheel_delivery_store")
+selector.set_value(_app.DELIVERY[0]["url"]).run()
+signature, selected = wheel.session_state["menu_wheel"]
+assert signature[0] == ("delivery", _app.DELIVERY[0]["url"]) and selected is None
+assert set(signature[2]) == {(name, None) for name in _app.DELIVERY[0]["menus"]}
+wheel.button(key="menu_wheel_spin").click().run()
+assert not wheel.exception and 0 <= wheel.session_state["menu_wheel"][1] < len(signature[2])
+# Data coverage: present only within-budget options, never draw map placeholders.
+edge = AppTest.from_file("app.py", default_timeout=60).run()
+edge.radio(key="nav").set_value("고르기").run()
+edge.button(key="mode_near").click().run()
+edge.button(key="pk|한솥도시락 수원경기대점").click().run()
+edge.button(key="menu_wheel_spin").click().run()
+edge.radio(key="pk_budget").set_value("6천원").run()
+signature, selected = edge.session_state["menu_wheel"]
+assert selected is None and signature[2] == (("치킨마요", 3900), ("빅치킨마요", 4600))
+edge.button(key="pk|맘스터치 광교역점").click().run()
+signature, selected = edge.session_state["menu_wheel"]
+assert selected is None and signature[2] == (("싸이버거(단품)", 5200),)
+assert "menu_wheel_spin" not in {b.key for b in edge.button}
+assert any("후보가 하나예요" in item.value for item in edge.text)
+edge.button(key="pk|감동튀김").click().run()
+signature, selected = edge.session_state["menu_wheel"]
+assert selected is None and signature[2] == ()
+assert "menu_wheel_spin" not in {b.key for b in edge.button}
+assert any("확인된 메뉴가 없어" in item.value for item in edge.caption)
+assert any("매장 메뉴 확인" in item.proto.label for item in edge.get("link_button"))
+assert not edge.exception, edge.exception
+print("OK: near/delivery wheel, budget, single menu, empty menu and lookup link")
