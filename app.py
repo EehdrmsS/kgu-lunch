@@ -60,14 +60,25 @@ def delivery_list(rs, cat="전체", max_m=3000):
     return [r for r in rs if (cat == "전체" or r["category"] == cat) and r["dist"] <= max_m]
 
 
-GAMES = ["돌림판", "룰렛", "핀볼", "뽑기", "해적룰렛", "악어이빨", "사다리타기"]
+GAME_GROUPS = {"바로 뽑기": ["돌림판", "룰렛", "뽑기", "사다리타기"],  # 누르면 결과까지 한 번에
+               "같이 하기": ["핀볼", "해적룰렛", "악어이빨"]}  # 친구들과 화면 보며 하나씩
+GAMES = [g for gs in GAME_GROUPS.values() for g in gs]
 
 
 def game_result(value, seen, allowed):
-    """미니게임 컴포넌트 값 {pick, n} → 새로 뽑힌 후보 이름, 이미 처리했거나 후보 밖이면 None"""
-    if not isinstance(value, dict) or value.get("n") == seen or value.get("pick") not in allowed:
+    """미니게임 컴포넌트 값 {pick, n} → 새로 뽑힌 후보 id, 새 판 시작이면 "", 이미 처리했거나 후보 밖이면 None"""
+    if not isinstance(value, dict) or value.get("n") == seen:
         return None
-    return value["pick"]
+    if value.get("pick") is None:
+        return ""
+    return value["pick"] if value["pick"] in allowed else None
+
+
+def menu_pool(r, budget=None):
+    """메뉴 돌리기 후보: 한 끼 메뉴(사이드·음료 빼고) 중 예산 안(가격 미확인 포함). 2개 미만이면 전체 메뉴."""
+    ms = [m for m in r["menus"] if (m.get("type") or "") not in NOT_MEAL
+          and (not budget or m["price"] is None or m["price"] <= budget)]
+    return ms if len(ms) >= 2 else list(r["menus"])
 
 
 def word_roller(words, hold=2.2, move=0.4):
@@ -84,7 +95,7 @@ def word_roller(words, hold=2.2, move=0.4):
     return (f'<style>@keyframes wroll{{{"".join(frames)}}}'
             f'.wroll{{display:inline-block;height:1.3em;line-height:1.3em;overflow:hidden;vertical-align:bottom}}'
             f'.wroll>span{{display:block;animation:wroll {total:.1f}s ease-in-out infinite}}'
-            f'.wroll i{{display:block;font-style:normal;color:var(--brand)}}.wroll i:first-child{{color:inherit}}'
+            f'.wroll i{{display:block;font-style:normal;color:var(--brand-text)}}.wroll i:first-child{{color:inherit}}'
             f'@media (prefers-reduced-motion:reduce){{.wroll>span{{animation:none}}}}</style>'
             f'<span class="wroll" aria-label="{e(words[0])}"><span>' + "".join(f"<i>{e(w)}</i>" for w in seq) + "</span></span>")
 
@@ -115,8 +126,8 @@ def with_today(rs, data, day):
     return [r | {"menus": [tag(r, m) for m in r["menus"]]} for r in rs]
 
 
-CAT_COLORS = {"학식": "#e8453c", "한식": "#f59f00", "분식": "#e64980", "중식": "#7048e8", "일식·아시안": "#1c7ed6",
-              "양식": "#0ca678", "패스트푸드": "#868e96", "기타": "#495057"}
+CAT_COLORS = {"학식": "#C94A16", "한식": "#C9902A", "분식": "#C25E8A", "중식": "#7A68C4", "일식·아시안": "#4A7FC1",
+              "양식": "#3D9A78", "패스트푸드": "#868E96", "기타": "#495057"}  # 지도 핀: 원색 대신 채도 낮춘 중간 톤
 GEO_FILE = DIR / "campus_geo.json"  # OSM에서 받은 캠퍼스 외곽선·건물 (정적)
 
 
@@ -182,10 +193,10 @@ def map_html(rs, geo, data, visits=None, focus=None):
 <link rel=stylesheet href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>html,body,#m{height:100%;margin:0;font-family:system-ui,'Malgun Gothic',sans-serif}
-.leaflet-tile-pane{opacity:.45}.pp{min-width:200px;max-width:260px}.t{font-weight:700;font-size:15px}
+.leaflet-tile-pane{opacity:.35;filter:saturate(.4)}.pp{min-width:200px;max-width:260px}.t{font-weight:700;font-size:15px}
 .s{color:#666;font-size:12px;margin:2px 0 6px}.i{font-size:11px;color:#444}.mt{max-height:190px;overflow:auto;margin:6px 0;border-top:1px solid #eee}
 .mt table{width:100%;border-collapse:collapse;font-size:12px}.mt td{padding:2px 0;border-bottom:1px solid #f1f1f1}
-.mt td.p{text-align:right;white-space:nowrap;padding-left:8px}.mt tr.g td{font-weight:700;color:#c92a2a;padding-top:6px}
+.mt td.p{text-align:right;white-space:nowrap;padding-left:8px}.mt tr.g td{font-weight:700;color:#B5420F;padding-top:6px}
 details{border-top:1px solid #eee;padding:3px 0}summary{cursor:pointer;font-size:12px}details .mt{max-height:170px}.f{font-size:10px;color:#999;margin-bottom:4px}
 .bl{background:none;border:none;box-shadow:none;font-size:10px;color:#333;font-weight:600;text-shadow:0 0 3px #fff}
 .gt{background:#222;color:#fff;border:none;font-weight:700}
@@ -195,10 +206,10 @@ const D=""" + js + """;
 const map=L.map('m',{zoomSnap:.5}).setView(D.center,16);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
   attribution:'© OpenStreetMap contributors'}).addTo(map);
-if(D.campus.length) L.polygon(D.campus,{color:'#c92a2a',weight:2,fillColor:'#ffe3e3',fillOpacity:.55}).addTo(map);
+if(D.campus.length) L.polygon(D.campus,{color:'#6B7684',weight:1.5,fillColor:'#FFFFFF',fillOpacity:.55}).addTo(map);
 const caf=['감성코어','E-스퀘어','복지관','경기드림타워','학생회관'];
 D.buildings.forEach(b=>{const hot=caf.includes(b.name);
-  const p=L.polygon(b.pts,{color:hot?'#c92a2a':'#868e96',weight:1,fillColor:hot?'#ffa8a8':'#dee2e6',fillOpacity:.9}).addTo(map);
+  const p=L.polygon(b.pts,{color:hot?'#C94A16':'#ADB5BD',weight:1,fillColor:hot?'#FFD6C2':'#E9ECEF',fillOpacity:.9}).addTo(map);
   if(b.name) p.bindTooltip(b.name.replace('경기대학교 ',''),{permanent:hot,direction:'center',className:'bl'});});
 D.gates.forEach(g=>L.marker([g.lat,g.lng],{icon:L.divIcon({className:'',html:''})}).addTo(map)
   .bindTooltip(g.name,{permanent:true,direction:'top',className:'gt'}));
@@ -1041,31 +1052,39 @@ WEEKDAY = "월화수목금토일"
 # 앱처럼 보이게: 밝은 테마 + 카드 + 하단 탭바. 특정 영역만 꾸밀 땐 .xxx-marker를 넣고 :has()로 그 블록만 잡음
 APP_CSS = """<style>
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css');
-:root{--navgap:48px;--brand:#FF5A1F;--soft:#FFF2EC;--ink:#191F28;--sub:#4E5968;--muted:#8B95A1;--line:#EEF0F3;--bg:#F4F5F7}
+/* 색 역할: 주황(--brand)은 화면당 주 버튼 하나에만. 글씨는 모두 WCAG AA 4.5:1 이상 (docs/UX_개선_검토.md) */
+:root{--navgap:48px;--brand:#C94A16;--brand-hover:#B5420F;--brand-text:#B5420F;--soft:#FFF2EC;--ink:#191F28;--sub:#4E5968;--muted:#646E7A;--line:#EEF0F3;--bg:#F4F5F7;--ok:#0B7A45;--mid:#9A6200;--busy:#C0262D}
 html,body,.stApp,.stApp *:not(.material-icons):not([class*="icon"]):not([data-testid*="Icon"]):not([class*="material"]){font-family:'Pretendard Variable',Pretendard,-apple-system,'Malgun Gothic',sans-serif}
 .stApp{background:var(--bg);color:var(--ink)}
 header[data-testid="stHeader"]{background:transparent;height:0}
+/* 보이지 않는 요소(쿠키 컴포넌트·스타일·하단 탭 자리)가 화면 위쪽에 빈 줄을 만들지 않게 흐름에서 뺌 */
+.st-key-cookie_bridge,.st-key-dev_bridge{position:absolute!important;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+[data-testid="element-container"]:has(.css-marker){position:absolute!important;width:0;height:0;overflow:hidden}
+[data-testid="stVerticalBlock"]>[data-testid="stLayoutWrapper"]:has(>[data-testid="stVerticalBlock"]>[data-testid="element-container"] .nav-marker){position:absolute!important;width:0;height:0}
+/* 고르기 필터 접기 */
+.st-key-pk_filters [data-testid="stExpander"] summary p{font-weight:700;color:var(--ink);font-size:15px}
 [data-testid="stToolbar"],[data-testid="stDecoration"],#MainMenu,footer,[data-testid="stStatusWidget"]{display:none!important}
 .block-container{max-width:720px;padding:.6rem 1rem calc(7rem + var(--navgap))}
 h1,h2,h3{letter-spacing:-.03em;color:var(--ink)}
 p,li{color:var(--sub)}
+.stButton>button p,.stLinkButton>a p,[data-testid="stFormSubmitButton"]>button p{color:inherit}  /* 위 p 색이 버튼 글씨까지 회색으로 덮던 것 */
 /* 버튼 */
 .stButton>button,.stLinkButton>a,[data-testid="stFormSubmitButton"]>button,[data-testid="stPopover"] button{border-radius:12px;border:none;background:#F2F4F6;
   color:#333D4B;font-weight:600;padding:.6rem .9rem;box-shadow:none;transition:transform .08s,background .15s}
 .stButton>button:hover,.stLinkButton>a:hover{background:#E5E8EB;color:var(--ink)}
 .stButton>button:active{transform:scale(.97)}
 .stButton>button[kind="primary"],[data-testid="stFormSubmitButton"]>button{background:var(--brand);color:#fff;border:none}
-.stButton>button[kind="primary"]:hover{color:#fff;background:#E84E15}
+.stButton>button[kind="primary"]:hover{color:#fff;background:var(--brand-hover)}
 .stLinkButton>a[kind="primary"],[data-testid="stBaseLinkButton-primary"]{background:var(--brand);color:#fff!important;border:none}
-.stLinkButton>a[kind="primary"]:hover,[data-testid="stBaseLinkButton-primary"]:hover{background:#E84E15;color:#fff}
+.stLinkButton>a[kind="primary"]:hover,[data-testid="stBaseLinkButton-primary"]:hover{background:var(--brand-hover);color:#fff}
 /* 입력창 */
 .stTextInput input,.stSelectbox [data-baseweb="select"]>div,.stMultiSelect [data-baseweb="select"]>div,.stTimeInput input,.stNumberInput input{border-radius:12px!important;background:#fff}
 [data-testid="stExpander"]{background:#fff;border:none;border-radius:16px}[data-testid="stExpander"] details{border:none}
 [data-testid="stForm"]{background:#fff;border:none;border-radius:16px;padding:1rem}
 /* 카드 */
 .card{background:#fff;border:none;border-radius:16px;padding:16px 18px;margin:6px 0 10px}
-.prof{display:flex;align-items:center;gap:14px}.pf-av{flex:0 0 44px;height:44px;border-radius:50%;background:var(--soft);color:var(--brand);font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center}.pf-av.off{background:#E5E8EB}
-.pf-pay{font-size:12px;color:var(--brand);font-weight:600;margin-top:4px}.fh{font-size:13px;font-weight:700;color:var(--sub);margin:6px 0 -6px}
+.prof{display:flex;align-items:center;gap:14px}.pf-av{flex:0 0 44px;height:44px;border-radius:50%;background:var(--soft);color:var(--brand-text);font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center}.pf-av.off{background:#E5E8EB}
+.pf-pay{font-size:12px;color:var(--brand-text);font-weight:600;margin-top:4px}.fh{font-size:13px;font-weight:700;color:var(--sub);margin:6px 0 -6px}
 .pf-n{font-size:16px;font-weight:700;color:var(--ink)}.pf-s{font-size:13px;color:var(--muted);margin-top:2px}
 .kbtn{display:block;text-align:center;background:#FEE500;color:#191919!important;text-decoration:none!important;font-weight:600;border-radius:12px;padding:.7rem;margin:2px 0 6px}.kbtn:hover{filter:brightness(.97)}.kcap{font-size:12px;color:var(--muted);text-align:center;margin-bottom:6px}
 .opt{margin:10px 2px 4px}.opt b{display:block;font-size:15px;color:var(--ink)}.opt span{font-size:12px;color:var(--muted)}
@@ -1076,25 +1095,25 @@ p,li{color:var(--sub)}
 .ph{margin:10px 2px 18px}.ph h2{font-size:24px;font-weight:700;color:var(--ink);letter-spacing:-.03em;margin:0;padding:0;line-height:1.35}
 .ph p{font-size:14px;color:var(--muted);margin:4px 0 0}
 .chip{display:inline-block;padding:3px 9px;border-radius:999px;background:var(--bg);color:var(--sub);font-size:12px;font-weight:600;margin:2px 4px 2px 0}
-.chip.brand{background:var(--soft);color:var(--brand)}.chip.ok{background:#E8F7EE;color:#12B76A}.chip.no{background:#F2F4F6;color:var(--muted)}
+.chip.brand{background:var(--soft);color:var(--brand-text)}.chip.ok{background:#E8F7EE;color:var(--ok)}.chip.no{background:#F2F4F6;color:var(--muted)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .today{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px 16px}
-.today .l{font-size:13px;color:var(--brand);font-weight:700}.today .t{font-size:11px;color:var(--muted);margin-left:4px;font-weight:500}
+.today .l{font-size:13px;color:var(--brand-text);font-weight:700}.today .t{font-size:11px;color:var(--muted);margin-left:4px;font-weight:500}
 .today .m{font-size:14px;color:var(--ink);margin-top:6px;line-height:1.5}
 .row{display:flex;justify-content:space-between;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:none}.row .n{font-weight:600;color:var(--ink);font-size:14px}.row .s{font-size:12px;color:var(--muted)}
 .row .p{font-weight:700;color:var(--ink);white-space:nowrap;margin-left:10px}
-.rank{display:inline-flex;width:22px;height:22px;border-radius:7px;background:var(--soft);color:var(--brand);font-weight:800;font-size:12px;
+.rank{display:inline-flex;width:22px;height:22px;border-radius:7px;background:var(--soft);color:var(--brand-text);font-weight:800;font-size:12px;
   align-items:center;justify-content:center;margin-right:8px}
 .place{font-size:22px;font-weight:800;color:var(--ink);letter-spacing:-.03em}
-.result{background:#fff;border:2px solid var(--brand);border-radius:20px;padding:16px 18px;margin:8px 0}
-.result .k{font-size:12px;color:var(--brand);font-weight:700}.result .n{font-size:20px;font-weight:800;color:var(--ink);margin-top:2px}
+.result{background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px 18px;margin:8px 0}
+.result .k{font-size:12px;color:var(--brand-text);font-weight:700}.result .n{font-size:20px;font-weight:800;color:var(--ink);margin-top:2px}
 .party .h{display:flex;justify-content:space-between;align-items:center}.party .tm{font-size:20px;font-weight:800;color:var(--ink)}
 .party .pl{font-size:15px;font-weight:700;color:var(--ink);margin-top:4px}.party .note{font-size:13px;color:var(--sub);margin-top:6px}
 .party .mem{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
-.party .mem em{font-style:normal;font-size:10px;font-weight:700;color:var(--brand);margin-left:5px}
+.party .mem em{font-style:normal;font-size:10px;font-weight:700;color:var(--brand-text);margin-left:5px}
 .party .mem span{background:var(--bg);border-radius:12px;padding:5px 10px;font-size:12px;color:var(--sub)}.party .mem b{color:var(--ink)}
-.party.focus{border:2px solid var(--brand);box-shadow:0 8px 24px rgba(255,90,31,.18)}
+.party.focus{border:2px solid var(--brand);box-shadow:0 8px 24px rgba(16,24,40,.08)}
 .bar{height:6px;border-radius:9px;background:var(--line);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;background:var(--brand)}
 /* 하단 탭바 */
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"]{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:999;
@@ -1105,10 +1124,10 @@ p,li{color:var(--sub)}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"] label>div:first-child,[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"] label>div>div:first-child:not([data-testid]){display:none}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"] label>div{flex:1;display:flex;justify-content:center;min-width:0}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"] label p{font-size:15px;font-weight:600;color:var(--muted);transition:color .25s;text-align:center;margin:0}
-[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"] label:has(input:checked) p{color:var(--brand);font-weight:800}
+[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"] label:has(input:checked) p{color:var(--ink);font-weight:800}
 /* 선택 표시: 탭바 위 한 장의 하이라이트가 고른 칸으로 미끄러져 감 (탭 4개 기준) */
-[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"]::before{content:"";position:absolute;left:6px;top:8px;bottom:calc(8px + var(--navgap) + env(safe-area-inset-bottom));width:calc((100% - 12px) / 4);
-  border-radius:12px;background:var(--soft);box-shadow:inset 0 0 0 1px rgba(255,90,31,.18);transition:transform .38s cubic-bezier(.34,1.3,.5,1)}
+[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"]::before{content:"";position:absolute;left:6px;top:0;height:3px;width:calc((100% - 12px) / 4);
+  background:var(--ink);clip-path:inset(0 calc(50% - 14px) round 0 0 3px 3px);transition:transform .38s cubic-bezier(.34,1.3,.5,1)}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"]:has(>:nth-child(2) input:checked)::before{transform:translateX(100%)}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"]:has(>:nth-child(3) input:checked)::before{transform:translateX(200%)}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .nav-marker) div[role="radiogroup"]:has(>:nth-child(4) input:checked)::before{transform:translateX(300%)}
@@ -1132,7 +1151,7 @@ p,li{color:var(--sub)}
   align-items:flex-start;justify-content:space-between;text-align:left;border-radius:18px;padding:12px 13px;background:#fff}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .kiosk-marker) .stButton>button p{margin:0;font-size:14px;line-height:1.35;color:var(--ink);white-space:normal;word-break:keep-all}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .kiosk-marker) .stButton>button p strong{font-weight:700}
-[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .kiosk-marker) .stButton>button p em{font-style:normal;color:var(--brand);font-weight:800;font-size:15px}
+[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .kiosk-marker) .stButton>button p em{font-style:normal;color:var(--ink);font-weight:800;font-size:15px}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .kiosk-marker) .stButton>button p code{background:var(--brand);color:#fff;
   border-radius:8px;padding:1px 7px;font-size:11px;font-weight:700;margin-left:4px}
 .traybar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + var(--navgap) + env(safe-area-inset-bottom));z-index:998;width:min(688px,calc(100% - 24px));
@@ -1146,7 +1165,7 @@ p,li{color:var(--sub)}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .mode-marker) .stButton>button>div>span{justify-content:flex-start;width:100%}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .mode-marker) .stButton>button p{margin:0;font-size:14px;color:var(--muted);white-space:normal}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .mode-marker) .stButton>button p:first-child{font-size:20px;color:var(--ink);margin-bottom:6px}
-.row .p a{color:var(--brand);text-decoration:none;font-weight:700}
+.row .p a{color:var(--brand-text);text-decoration:none;font-weight:700}
 /* 추천 목록 줄 */
 /* 새 Streamlit은 버튼 글자를 div·span으로 감싸 가운데 정렬함 → 목록·메뉴 카드는 왼쪽 정렬로 */
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker) .stButton>button>div,[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker) .stButton>button>div>span{justify-content:flex-start;width:100%}
@@ -1156,15 +1175,15 @@ p,li{color:var(--sub)}
   border-radius:16px;padding:14px 16px;margin-bottom:-8px;background:#fff}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker) .stButton>button p{margin:0;font-size:12px;color:var(--muted);white-space:normal}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker) .stButton>button p:first-child{font-size:15px;color:var(--ink);margin-bottom:3px}
-[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker) .stButton>button p em{font-style:normal;color:var(--brand);font-weight:800;margin-left:6px}
+[data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker) .stButton>button p em{font-style:normal;color:var(--sub);font-weight:700;margin-left:6px}
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .rec-marker.on) .stButton>button{box-shadow:inset 0 0 0 2px var(--brand);background:#fff}
-.pickcard{border:none;margin-top:4px}.pickcard .k{font-size:12px;color:var(--brand);font-weight:700}
-.pickcard .pm{font-size:20px;font-weight:800;color:var(--ink);margin-top:2px}.pickcard .pm span{font-size:16px;color:var(--brand);margin-left:8px}
+.pickcard{border:none;margin-top:4px}.pickcard .k{font-size:12px;color:var(--brand-text);font-weight:700}
+.pickcard .pm{font-size:20px;font-weight:800;color:var(--ink);margin-top:2px}.pickcard .pm span{font-size:16px;color:var(--sub);margin-left:8px}
 .pickcard .pr{font-size:15px;font-weight:700;color:var(--ink);margin-top:10px}.pickcard .pr .chip{margin-left:6px}
 .pickcard .s{font-size:12px;color:var(--muted);margin-top:3px}
 .crowdrow{margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .crowd{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800}
-.crowd.ok{background:#E8F7EE;color:#12B76A}.crowd.mid{background:#FFF6E0;color:#D98E04}.crowd.busy{background:#FFECEC;color:#E5484D}
+.crowd.ok{background:#E8F7EE;color:var(--ok)}.crowd.mid{background:#FFF6E0;color:var(--mid)}.crowd.busy{background:#FFECEC;color:var(--busy)}
 .crowd.no{background:var(--bg);color:var(--muted)}.cw{font-size:12px;color:var(--sub)}.note2{font-size:11px;color:var(--muted);margin-top:4px}
 /* 장바구니 줄 */
 [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .tray-marker) [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;align-items:center;gap:6px}
@@ -1179,7 +1198,7 @@ p,li{color:var(--sub)}
   .stButton>button,.stLinkButton>a{padding:.5rem .4rem;font-size:13px}
   [data-testid="stVerticalBlock"]:has(> [data-testid="element-container"] .kiosk-marker) .stButton>button p{font-size:13px}}
 .settle{margin:4px 0 10px}.settle div{display:flex;justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);font-size:14px}
-.settle div:last-child{border-bottom:none}.settle em.ok{color:#12B76A}.settle em{font-style:normal;font-size:11px;color:var(--brand);font-weight:700;margin-left:6px}
+.settle div:last-child{border-bottom:none}.settle em.ok{color:var(--ok)}.settle em{font-style:normal;font-size:11px;color:var(--brand-text);font-weight:700;margin-left:6px}
 /* 휴대폰: 터치 영역 넉넉히, 입력창 16px(아이폰 자동 확대 방지), 하단 탭바에 가리지 않게 */
 @media (max-width:640px){.block-container{padding:.4rem .75rem calc(8rem + var(--navgap))}
   .stButton>button,.stLinkButton>a,[data-testid="stFormSubmitButton"]>button{min-height:44px}
@@ -1201,7 +1220,7 @@ def main():
     minigame = components.declare_component("minigame", path=str(DIR / "minigame"))
 
     st.set_page_config(page_title="경기대 점심 뭐먹지", page_icon="🍚", layout="centered", initial_sidebar_state="collapsed")
-    st.markdown(APP_CSS, unsafe_allow_html=True)
+    st.markdown(APP_CSS + '<span class="css-marker"></span>', unsafe_allow_html=True)
     ss = st.session_state
     ss.setdefault("tray", {})
     if ss.get("nav") not in PAGES:  # 탭 이름이 바뀐 뒤 예전 값이 남아 있으면 초기화
@@ -1320,17 +1339,19 @@ def main():
             st.markdown(f'<span class="chips-marker{" scroll" if scroll else ""}"></span>', unsafe_allow_html=True)
             return st.radio(label_, options, key=key, horizontal=True, label_visibility="collapsed")
 
-    def game_panel(cands, key):
-        """미니게임으로 고르기: cands [(id, 보일 이름)] 중 최대 8곳을 후보로. 새로 뽑힌 id를 돌려줌."""
-        if len(cands) < 2 or not st.toggle("미니게임으로 고르기", key=f"{key}_on"):
+    def game_panel(cands, key, toggle="미니게임으로 고르기", unit="곳"):
+        """미니게임으로 고르기: cands [(id, 보일 이름)] 중 최대 8개를 후보로.
+        새로 뽑힌 id, 새 판을 시작했으면 "", 그 밖엔 None을 돌려줌."""
+        if len(cands) < 2 or not st.toggle(toggle, key=f"{key}_on"):
             return None
-        kind = chips_radio("게임", GAMES, key=f"{key}_kind", scroll=True)
+        grp = chips_radio("게임 묶음", list(GAME_GROUPS), key=f"{key}_grp")
+        kind = chips_radio("게임", GAME_GROUPS[grp], key=f"{key}_kind{list(GAME_GROUPS).index(grp)}")
         sig = tuple(i for i, _ in cands)
         if ss.get(f"{key}_sig") != sig:  # 조건이 바뀌면 후보를 새로
             ss[f"{key}_sig"], ss[f"{key}_pool"] = sig, random.sample(cands, min(8, len(cands)))
         pool = ss[f"{key}_pool"]
         a_, b_ = st.columns([3, 1])
-        a_.caption(f"후보 {len(pool)}곳" + (f" (조건에 맞는 {len(cands)}곳 중 무작위)" if len(cands) > len(pool) else ""))
+        a_.caption(f"후보 {len(pool)}{unit}" + (f" (조건에 맞는 {len(cands)}{unit} 중 무작위)" if len(cands) > len(pool) else ""))
         if len(cands) > len(pool):
             b_.button("후보 바꾸기", key=f"{key}_reroll", use_container_width=True,
                       on_click=lambda: ss.__setitem__(f"{key}_pool", random.sample(cands, len(pool))))
@@ -1339,9 +1360,26 @@ def main():
         except Exception:  # shortcut: 컴포넌트를 못 띄우는 환경(pyarrow 없음)에선 게임만 건너뜀
             return None
         pick = game_result(v, ss.get(f"{key}_seen"), sig)
-        if pick:
+        if pick is not None:
             ss[f"{key}_seen"] = v["n"]
         return pick
+
+    def menu_game(r, menus, key):
+        """식당 안에서 메뉴 돌리기: 같은 미니게임으로 메뉴 하나 → 담기·결정"""
+        ids = {m["name"]: m for m in menus}
+        won_ = game_panel([(n, n.split(" (")[0]) for n in ids], key, toggle="메뉴도 게임으로 고르기", unit="개")
+        if won_ is not None:
+            ss[f"{key}_won"] = (r["name"], won_) if won_ else None
+        hit = ss.get(f"{key}_won")
+        if not (ss.get(f"{key}_on") and hit and hit[0] == r["name"] and hit[1] in ids):
+            return
+        m = ids[hit[1]]
+        st.markdown(f'<div class="result"><div class="k">오늘의 메뉴</div><div class="n">{e(m["name"].split(" (")[0])}</div>'
+                    f'<div style="margin-top:6px"><span class="chip brand">{e(label(r))}</span>'
+                    f'<span class="chip">{won(m["price"])}</span></div></div>', unsafe_allow_html=True)
+        c1, c2 = st.columns(2)
+        c1.button("장바구니에 담기", key=f"{key}_tray", on_click=tray_add, args=(ss.tray, r, m), use_container_width=True)
+        c2.button("이걸로 결정", key=f"{key}_ok", on_click=decide, args=([r["name"]],), use_container_width=True, type="primary")
 
     def result_card(r, m, key):
         st.markdown(f'<div class="result"><div class="k">오늘의 추천</div><div class="n">{e(m["name"].split(" (")[0])}</div>'
@@ -1489,7 +1527,7 @@ def main():
         # ---- 내 프로필 ----
         if guest:
             st.markdown(f'<div class="card prof"><div class="pf-av">{e(my_nick[:1])}</div><div>'
-                        f'<div class="pf-n">{e(my_nick)} <span style="font-size:12px;color:#8B95A1">비회원</span></div>'
+                        f'<div class="pf-n">{e(my_nick)} <span style="font-size:12px;color:var(--muted)">비회원</span></div>'
                         f'<div class="pf-s">카카오로 로그인하면 프로필·식사 기록을 저장할 수 있어요</div></div></div>',
                         unsafe_allow_html=True)
             st.button("나가기", key="guest_out", use_container_width=True, on_click=logout)
@@ -1574,7 +1612,7 @@ def main():
                 ss.rec_sel = f"{r_['name']}|{m_['name']}"
             section(f"추천 메뉴 {len(recs)}개", "누르면 식당 정보와 혼잡도")
             if not recs:
-                st.markdown('<div class="card" style="text-align:center;color:#8B95A1">조건에 맞는 메뉴가 없어요. '
+                st.markdown('<div class="card" style="text-align:center;color:var(--muted)">조건에 맞는 메뉴가 없어요. '
                             '예산을 올리거나 빼는 조건을 줄여보세요.</div>', unsafe_allow_html=True)
             for i, (r, m, _, why) in enumerate(recs, 1):
                 k = f"{r['name']}|{m['name']}"
@@ -1662,7 +1700,7 @@ def main():
                         f'<div style="margin-top:6px"><span class="chip brand">{e(r0["category"])}</span>'
                         f'<span class="chip">{e(r0.get("gate") or r0["where"])}</span>'
                         + (f'<span class="chip">매장 {len(members)}곳</span>' if r0.get("court") else "")
-                        + f'</div><div class="s" style="margin-top:8px;font-size:12px;color:#8B95A1">{e(info)}</div>'
+                        + f'</div><div class="s" style="margin-top:8px;font-size:12px;color:var(--muted)">{e(info)}</div>'
                         f'<div class="crowdrow">{crowd_html(r0)}</div></div>',
                         unsafe_allow_html=True)
             if r0.get("court"):
@@ -1673,6 +1711,7 @@ def main():
             groups = by_type(r["menus"])
             t = chips_radio("종류", ["전체"] + list(groups), key=f"type_{r['name']}") if len(groups) > 1 else "전체"
             ms = r["menus"] if t == "전체" else groups[t]
+            menu_game(r, menu_pool(r), "mapm")
             section(f"{r['name']} 메뉴", f"{len(ms)}개 · 눌러서 담기 · {r.get('price_source', '')}")
             with st.container():
                 st.markdown('<span class="kiosk-marker"></span>', unsafe_allow_html=True)
@@ -1697,12 +1736,12 @@ def main():
                 for k, it in list(ss.tray.items()):
                     a, b, c, d = st.columns([6, 1, 1, 1])
                     a.markdown(f'<div class="n" style="font-weight:600;color:#191F28">{e(it["menu"].split(" (")[0])}</div>'
-                               f'<div style="font-size:12px;color:#8B95A1">{e(it["label"])} · {won(it["price"])}</div>',
+                               f'<div style="font-size:12px;color:var(--muted)">{e(it["label"])} · {won(it["price"])}</div>',
                                unsafe_allow_html=True)
                     b.button("−", key=f"t-{k}", on_click=tray_add, args=(ss.tray, by_name[it["rest"]], {"name": it["menu"], "price": it["price"]}, -1))
                     c.markdown(f'<div style="text-align:center;font-weight:800;padding-top:6px">{it["qty"]}</div>', unsafe_allow_html=True)
                     d.button("+", key=f"t+{k}", on_click=tray_add, args=(ss.tray, by_name[it["rest"]], {"name": it["menu"], "price": it["price"]}))
-                st.markdown(f'<div class="row" style="border:none"><span class="n">합계</span><span class="p" style="font-size:20px;color:#FF5A1F">'
+                st.markdown(f'<div class="row" style="border:none"><span class="n">합계</span><span class="p" style="font-size:20px;color:var(--ink)">'
                             f'{total:,}원{" + 가격 미확인" if unknown else ""}</span></div>', unsafe_allow_html=True)
                 c1, c2, c3 = st.columns([1, 2, 2])
                 c1.button("비우기", on_click=lambda: ss.tray.clear(), use_container_width=True)
@@ -1735,8 +1774,8 @@ def main():
             if b_.button("랜덤", key="dl_rand", disabled=not dl, use_container_width=True):
                 ss.dl_pick = random.choice(dl)
             won_ = game_panel([(n, n) for n in dict.fromkeys(r["name"] for r in dl)], "dlg")
-            if won_:
-                ss.dl_pick = next(r for r in dl if r["name"] == won_)
+            if won_ is not None:  # "" = 새 판 시작 → 지난 결과 숨김
+                ss.dl_pick = next(r for r in dl if r["name"] == won_) if won_ else None
             pick = ss.get("dl_pick")
             if pick:
                 st.markdown(f'<div class="result"><div class="k">오늘은 이거 시켜요</div><div class="n">{e(pick["name"])}</div>'
@@ -1759,9 +1798,12 @@ def main():
             st.button("← 배달로 바꾸기", key="mode_back_near", on_click=lambda: ss.pop("pk_mode", None))
             page_head("고르기", "종류와 예산을 정하면 갈 만한 곳만 추려 드려요")
             ss.setdefault("pk_budget", "1만원")
-            cat = chips_radio("종류", ["전체"] + CATS, key="pk_cat", scroll=True)
-            where = chips_radio("위치", WHERES, key="pk_where")
-            budget_lbl = chips_radio("예산", list(BUDGETS), key="pk_budget", scroll=True)
+            with st.container(key="pk_filters"):  # 필터 3줄은 접어 두고 요약 한 줄만 (고를 것이 많으면 결정이 느려짐)
+                summary = " · ".join(x for x in (ss.get("pk_cat", "전체"), ss.get("pk_where", "전체"), ss.pk_budget) if x != "전체")
+                with st.expander(f"조건: {summary or '전체'}"):
+                    cat = chips_radio("종류", ["전체"] + CATS, key="pk_cat", scroll=True)
+                    where = chips_radio("위치", WHERES, key="pk_where")
+                    budget_lbl = chips_radio("예산", list(BUDGETS), key="pk_budget", scroll=True)
             lst = pick_list(rs, cat, where, BUDGETS[budget_lbl])
             ate = recent_places(state, me, today()) if me else set()
             if ate and st.toggle(f"최근 3일 간 곳 빼기 ({len(ate)}곳)", key="pk_fresh"):
@@ -1777,7 +1819,10 @@ def main():
             if won_:
                 i = next(k for k, (r, _) in enumerate(lst) if r["name"] == won_)
                 ss.pk_sel, ss.pk_n, ss.pkg_won = won_, max(ss.pk_n, i + 1), won_
-            if ss.get("pkg_on") and ss.get("pkg_won") in by_name and ss.get("pkg_won") == ss.get("pk_sel"):
+            elif won_ == "":  # 새 판 시작 → 지난 결과 숨김
+                ss.pkg_won = None
+            game_card = bool(ss.get("pkg_on") and ss.get("pkg_won") in by_name and ss.get("pkg_won") == ss.get("pk_sel"))
+            if game_card:
                 wr = by_name[ss.pkg_won]
                 st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(label(wr))}</div>'
                             f'<div style="margin-top:6px"><span class="chip brand">{e(wr["category"])}</span>'
@@ -1787,6 +1832,7 @@ def main():
                 c2.button("여기로 결정", key="pkg_ok", on_click=decide, args=([wr["name"]],), use_container_width=True, type="primary")
                 c3.button("같이 먹기", key="pkg_party", use_container_width=True,
                           on_click=go, args=(PAGES[3],), kwargs={"party_place": wr["name"]})
+                menu_game(wr, menu_pool(wr, BUDGETS[budget_lbl]), "pkm")
             if not lst:
                 st.markdown('<div class="card empty">조건에 맞는 식당이 없어요.<br>예산을 올리거나 위치를 전체로 바꿔보세요.</div>',
                             unsafe_allow_html=True)
@@ -1813,6 +1859,8 @@ def main():
                     c1, c2 = st.columns(2)
                     c1.button("메뉴판", key=f"pk_menu|{r['name']}", use_container_width=True, on_click=open_menu, args=(r["name"],))
                     c2.link_button("길찾기", route_url(r), use_container_width=True)
+                    if not game_card:  # 게임 결과 카드에 이미 있으면 한 번만
+                        menu_game(r, menu_pool(r, BUDGETS[budget_lbl]), "pkm")
             if len(lst) > ss.pk_n:
                 st.button(f"더 보기 ({len(lst) - ss.pk_n}곳 남음)", use_container_width=True,
                           on_click=lambda: ss.__setitem__("pk_n", ss.pk_n + 20))
@@ -1859,7 +1907,7 @@ def main():
             with st.container(border=True):
                 st.markdown(f'<div class="sec">{e(shown(nick_of(inv, host_of(inv))))}님이 초대했어요<small>{e(inv["time"])} · {count_text(inv)}</small></div>'
                             f'<div class="pl" style="font-weight:700">{e(label(ir) if ir else inv["place"])}</div>'
-                            f'<div style="color:#8B95A1;font-size:14px">{e(inv.get("spot") or "식당 앞")}에서 만나요</div>',
+                            f'<div style="color:var(--muted);font-size:14px">{e(inv.get("spot") or "식당 앞")}에서 만나요</div>',
                             unsafe_allow_html=True)
                 with st.form("invite", border=False):
                     opts = [f'{m["name"]} · {won(m["price"])}' for m in (ir or {}).get("menus", [])]
@@ -2023,7 +2071,7 @@ def main():
         if past and not st.toggle(f"지난 모집 {len(past)}건도 보기", key="show_past"):
             today_parties = [p for p in today_parties if p not in past]
         if not today_parties:
-            st.markdown('<div class="card" style="text-align:center;color:#8B95A1">아직 모집이 없어요. 첫 모집을 올려보세요.</div>',
+            st.markdown('<div class="card" style="text-align:center;color:var(--muted)">아직 모집이 없어요. 첫 모집을 올려보세요.</div>',
                         unsafe_allow_html=True)
         for p in today_parties:
             ms, st_ = members_of(p), party_status(p, now_hm)

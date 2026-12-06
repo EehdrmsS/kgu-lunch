@@ -111,13 +111,21 @@ at2.button(key="dl_rand").click(); at2.run()
 assert "오늘은 이거 시켜요" in " ".join(m.value for m in at2.markdown)
 at2.toggle(key="dlg_on").set_value(True); at2.run()  # 배달에서도 미니게임
 assert not at2.exception, at2.exception
-assert at2.radio(key="dlg_kind").options == _app.GAMES
+assert at2.radio(key="dlg_kind0").options == _app.GAME_GROUPS["바로 뽑기"]
 at2.button(key="mode_back_dl").click(); at2.run()
 at2.button(key="mode_near").click(); at2.run()
 at2.toggle(key="pkg_on").set_value(True); at2.run()  # 근처: 미니게임 후보 8곳 + 게임 바꾸기
-for g in ("사다리타기", "해적룰렛"):
-    at2.radio(key="pkg_kind").set_value(g); at2.run()
+for grp, k, g in (("바로 뽑기", "pkg_kind0", "사다리타기"), ("같이 하기", "pkg_kind1", "해적룰렛")):
+    at2.radio(key="pkg_grp").set_value(grp); at2.run()
+    at2.radio(key=k).set_value(g); at2.run()
     assert not at2.exception, at2.exception
+# 식당 하나를 펼치면 그 안에서 메뉴도 게임으로
+first = next(b for b in at2.button if b.key and b.key.startswith("pk|"))
+first.click(); at2.run()
+at2.toggle(key="pkm_on").set_value(True); at2.run()
+assert not at2.exception, at2.exception
+assert all(n in at2.session_state["pkm_sig"] for n, _ in at2.session_state["pkm_pool"])
+at2.toggle(key="pkm_on").set_value(False); at2.run()
 assert len(at2.session_state["pkg_pool"]) == 8 and any(b.key == "pkg_reroll" for b in at2.button)
 at2.toggle(key="pkg_on").set_value(False); at2.run()
 more = [b for b in at2.button if b.label.startswith("더 보기")]

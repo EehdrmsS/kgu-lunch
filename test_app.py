@@ -431,4 +431,10 @@ assert app.game_result({"pick": "a", "n": 1}, None, ("a", "b")) == "a"
 assert app.game_result({"pick": "a", "n": 1}, 1, ("a", "b")) is None  # 이미 처리한 값
 assert app.game_result({"pick": "z", "n": 2}, 1, ("a", "b")) is None  # 후보가 바뀐 뒤 남은 예전 값
 assert app.game_result(None, None, ("a",)) is None and len(app.GAMES) == 7
+assert app.game_result({"pick": None, "n": 3}, 2, ("a",)) == ""  # 새 판 시작 신호 → 지난 결과 숨김
+# 메뉴 돌리기 후보: 사이드·음료 빼고 예산 안(가격 미확인 포함), 2개 미만이면 전체
+r_ = {"menus": [{"name": "돈까스", "price": 8000, "type": "식사"}, {"name": "콜라", "price": 2000, "type": "음료·카페"},
+                {"name": "제육", "price": None}, {"name": "스테이크", "price": 15000}]}
+assert [m["name"] for m in app.menu_pool(r_, 10000)] == ["돈까스", "제육"]
+assert len(app.menu_pool({"menus": r_["menus"][:2]}, 10000)) == 2  # 한 끼 메뉴가 1개뿐 → 전체에서
 print("ok")
