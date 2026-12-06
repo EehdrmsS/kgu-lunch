@@ -5,6 +5,7 @@ import sys
 import tempfile
 
 os.environ["LUNCH_STATE"] = os.path.join(tempfile.mkdtemp(), "state.json")
+os.environ["KAKAO_REST_KEY"] = "test-key"  # 로그인 링크만 만들고 카카오엔 안 붙음 (CI에도 키가 없으니 같은 화면으로 검사)
 sys.path.insert(0, os.getcwd())
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file("app.py", default_timeout=60)
