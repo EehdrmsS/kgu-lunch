@@ -133,6 +133,18 @@ assert more and sum(bool(b.key) and b.key.startswith("pk|") for b in at2.button)
 more[0].click()
 at2.run()
 assert sum(bool(b.key) and b.key.startswith("pk|") for b in at2.button) > 20
+# 지도 메뉴판: 푸드코트면 '이 코너에서 / 푸드코트 전체' 범위를 골라 메뉴 돌리기
+court = next(r["court"] for r in _app.DATA["restaurants"] if r.get("court"))
+at2.radio(key="nav").set_value("지도"); at2.run()
+at2.selectbox(key="map_sel").set_value(court); at2.run()
+at2.toggle(key="mapm_on").set_value(True); at2.run()
+assert not at2.exception, at2.exception
+one = set(at2.session_state["mapm_sig"])
+at2.radio(key="mapm_scope").set_value("푸드코트 전체"); at2.run()
+assert not at2.exception, at2.exception
+wide = set(at2.session_state["mapm_sig"])
+assert one < wide and len({i.split("|")[0] for i in wide}) > 1  # 여러 코너 메뉴가 후보로
+assert {i for i, _ in at2.session_state["mapm_pool"]} <= wide
 # 초대 링크로 비회원 입장: 로그인/비회원 선택 → 이름만 정하고 → 메뉴 골라 참여
 _app.update_state(lambda s: _app.add_party(s, "g1", "k500", "버거&타코", "23:59", nick="방장"))
 at3 = AppTest.from_file("app.py", default_timeout=60)

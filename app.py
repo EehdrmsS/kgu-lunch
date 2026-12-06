@@ -1056,7 +1056,7 @@ APP_CSS = """<style>
 :root{--navgap:48px;--brand:#C94A16;--brand-hover:#B5420F;--brand-text:#B5420F;--soft:#FFF2EC;--ink:#191F28;--sub:#4E5968;--muted:#646E7A;--line:#EEF0F3;--bg:#F4F5F7;--ok:#0B7A45;--mid:#9A6200;--busy:#C0262D}
 html,body,.stApp,.stApp *:not(.material-icons):not([class*="icon"]):not([data-testid*="Icon"]):not([class*="material"]){font-family:'Pretendard Variable',Pretendard,-apple-system,'Malgun Gothic',sans-serif}
 .stApp{background:var(--bg);color:var(--ink)}
-header[data-testid="stHeader"]{background:transparent;height:0}
+header[data-testid="stHeader"]{background:transparent;height:0;min-height:0;pointer-events:none}header[data-testid="stHeader"] button{pointer-events:auto}  /* 투명 머리말이 맨 위 입력창 클릭을 가로채지 않게 */
 /* 보이지 않는 요소(쿠키 컴포넌트·스타일·하단 탭 자리)가 화면 위쪽에 빈 줄을 만들지 않게 흐름에서 뺌 */
 .st-key-cookie_bridge,.st-key-dev_bridge{position:absolute!important;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 [data-testid="element-container"]:has(.css-marker){position:absolute!important;width:0;height:0;overflow:hidden}
@@ -1339,10 +1339,16 @@ def main():
             st.markdown(f'<span class="chips-marker{" scroll" if scroll else ""}"></span>', unsafe_allow_html=True)
             return st.radio(label_, options, key=key, horizontal=True, label_visibility="collapsed")
 
-    def game_panel(cands, key, toggle="미니게임으로 고르기", unit="곳"):
+    def game_panel(cands, key, toggle="미니게임으로 고르기", unit="곳", wide=None):
         """미니게임으로 고르기: cands [(id, 보일 이름)] 중 최대 8개를 후보로.
+        wide = (이름, 더 넓은 후보)를 주면 범위를 고르는 칩을 띄움 (예: 푸드코트 전체 코너).
         새로 뽑힌 id, 새 판을 시작했으면 "", 그 밖엔 None을 돌려줌."""
-        if len(cands) < 2 or not st.toggle(toggle, key=f"{key}_on"):
+        if len(cands) < 2 and not wide or not st.toggle(toggle, key=f"{key}_on"):
+            return None
+        if wide and len(wide[1]) > len(cands):
+            if chips_radio("범위", ["이 코너에서", wide[0]], key=f"{key}_scope") != "이 코너에서" or len(cands) < 2:
+                cands = wide[1]
+        if len(cands) < 2:
             return None
         grp = chips_radio("게임 묶음", list(GAME_GROUPS), key=f"{key}_grp")
         kind = chips_radio("게임", GAME_GROUPS[grp], key=f"{key}_kind{list(GAME_GROUPS).index(grp)}")
@@ -1364,16 +1370,24 @@ def main():
             ss[f"{key}_seen"] = v["n"]
         return pick
 
-    def menu_game(r, menus, key):
-        """식당 안에서 메뉴 돌리기: 같은 미니게임으로 메뉴 하나 → 담기·결정"""
-        ids = {m["name"]: m for m in menus}
-        won_ = game_panel([(n, n.split(" (")[0]) for n in ids], key, toggle="메뉴도 게임으로 고르기", unit="개")
+    def menu_game(r, key, budget=None):
+        """식당 안에서 메뉴 돌리기: 같은 미니게임으로 메뉴 하나 → 담기·결정.
+        푸드코트 코너면 '푸드코트 전체'에서도 돌릴 수 있음."""
+        def items(xs):
+            return {f"{x['name']}|{m['name']}": (x, m) for x in xs for m in menu_pool(x, budget)}
+        mine = items([r])
+        court = places.get(r.get("court")) or [r]
+        allc = items(court) if len(court) > 1 else {}
+        ids = {**mine, **allc}
+        name = lambda i: ids[i][1]["name"].split(" (")[0]
+        won_ = game_panel([(i, name(i)) for i in mine], key, toggle="메뉴도 게임으로 고르기", unit="개",
+                          wide=("푸드코트 전체", [(i, name(i)) for i in allc]) if allc else None)
         if won_ is not None:
-            ss[f"{key}_won"] = (r["name"], won_) if won_ else None
+            ss[f"{key}_won"] = won_ or None
         hit = ss.get(f"{key}_won")
-        if not (ss.get(f"{key}_on") and hit and hit[0] == r["name"] and hit[1] in ids):
+        if not (ss.get(f"{key}_on") and hit in ids):
             return
-        m = ids[hit[1]]
+        r, m = ids[hit]
         st.markdown(f'<div class="result"><div class="k">오늘의 메뉴</div><div class="n">{e(m["name"].split(" (")[0])}</div>'
                     f'<div style="margin-top:6px"><span class="chip brand">{e(label(r))}</span>'
                     f'<span class="chip">{won(m["price"])}</span></div></div>', unsafe_allow_html=True)
@@ -1711,7 +1725,7 @@ def main():
             groups = by_type(r["menus"])
             t = chips_radio("종류", ["전체"] + list(groups), key=f"type_{r['name']}") if len(groups) > 1 else "전체"
             ms = r["menus"] if t == "전체" else groups[t]
-            menu_game(r, menu_pool(r), "mapm")
+            menu_game(r, "mapm")
             section(f"{r['name']} 메뉴", f"{len(ms)}개 · 눌러서 담기 · {r.get('price_source', '')}")
             with st.container():
                 st.markdown('<span class="kiosk-marker"></span>', unsafe_allow_html=True)
@@ -1832,7 +1846,7 @@ def main():
                 c2.button("여기로 결정", key="pkg_ok", on_click=decide, args=([wr["name"]],), use_container_width=True, type="primary")
                 c3.button("같이 먹기", key="pkg_party", use_container_width=True,
                           on_click=go, args=(PAGES[3],), kwargs={"party_place": wr["name"]})
-                menu_game(wr, menu_pool(wr, BUDGETS[budget_lbl]), "pkm")
+                menu_game(wr, "pkm", BUDGETS[budget_lbl])
             if not lst:
                 st.markdown('<div class="card empty">조건에 맞는 식당이 없어요.<br>예산을 올리거나 위치를 전체로 바꿔보세요.</div>',
                             unsafe_allow_html=True)
@@ -1860,7 +1874,7 @@ def main():
                     c1.button("메뉴판", key=f"pk_menu|{r['name']}", use_container_width=True, on_click=open_menu, args=(r["name"],))
                     c2.link_button("길찾기", route_url(r), use_container_width=True)
                     if not game_card:  # 게임 결과 카드에 이미 있으면 한 번만
-                        menu_game(r, menu_pool(r, BUDGETS[budget_lbl]), "pkm")
+                        menu_game(r, "pkm", BUDGETS[budget_lbl])
             if len(lst) > ss.pk_n:
                 st.button(f"더 보기 ({len(lst) - ss.pk_n}곳 남음)", use_container_width=True,
                           on_click=lambda: ss.__setitem__("pk_n", ss.pk_n + 20))
