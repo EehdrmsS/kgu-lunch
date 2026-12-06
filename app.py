@@ -1157,6 +1157,21 @@ MODE_CSS = "<style>" + "".join(
 @media (prefers-reduced-motion:reduce){.st-key-map_sheet{animation:none}}
 /* 스크롤 막대는 숨기고 스크롤은 그대로 */
 *{scrollbar-width:none}*::-webkit-scrollbar{display:none}
+/* 홈 제목 오른쪽 위: 로그인(사람 아이콘) / 로그인하면 내 이름 첫 글자 → 내 정보 */
+.st-key-home_head{position:relative}.st-key-home_head .ph{padding-right:52px}
+.st-key-hdr_acct{position:absolute;top:10px;right:2px;width:auto!important;z-index:5}
+.hdr-login,.st-key-hdr_me button{display:flex;align-items:center;justify-content:center;width:42px;height:42px;min-height:42px;padding:0;
+  border-radius:50%;border:1px solid var(--line);background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.08);color:var(--ink);text-decoration:none!important}
+.hdr-login:hover,.st-key-hdr_me button:hover{border-color:var(--brand);color:var(--brand-text)}
+.hdr-login:focus-visible{outline:3px solid #2E90FA;outline-offset:2px}.hdr-login svg{width:22px;height:22px}
+.st-key-hdr_me button{background:var(--soft);border-color:var(--soft);color:var(--brand-text)}.st-key-hdr_me button p{font-weight:700;font-size:17px}
+/* 처음 한 번 아이콘 아래 말풍선: 살짝 늦게 나타나 6초쯤 보이다 사라짐 */
+.hdr-tip{position:absolute;top:52px;right:0;width:max-content;max-width:220px;padding:10px 13px;border-radius:14px;background:var(--ink);
+  color:#fff;font-size:13px;font-weight:600;line-height:1.45;box-shadow:0 6px 18px rgba(0,0,0,.18);pointer-events:none;opacity:0;
+  animation:tip-show 7s ease .6s forwards}
+.hdr-tip::before{content:"";position:absolute;top:-6px;right:15px;width:12px;height:12px;background:var(--ink);transform:rotate(45deg);border-radius:2px}
+@keyframes tip-show{0%{opacity:0;transform:translateY(-4px)}6%,86%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px);visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.hdr-tip{animation-name:tip-fade}@keyframes tip-fade{0%,100%{opacity:0;visibility:hidden}6%,86%{opacity:1}}}
 @media (prefers-reduced-motion:reduce){.chat .new,[class*="st-key-rec_ans"],.st-key-rec_res,[class*="st-key-hv_"]{animation:none!important}.chat .typing{display:none}}
 </style>"""
 
@@ -1687,11 +1702,14 @@ def main():
         ss.pop("_pref_for", None)
         ss._logged_out, ss.cookie_set = True, ""
 
+    def login_url(party=""):
+        return kakao_auth_url(KAKAO_KEY, login_redirect(host), sign_state(party)) if KAKAO_KEY else None
+
     def login_button(party=""):  # party: 돌아올 초대 모집 id, "g"면 같이 먹기 화면, 비우면 홈
         if not KAKAO_KEY:
             st.warning("카카오 로그인 설정(KAKAO_REST_KEY)이 아직 없어요.")
         else:  # 배포 서버의 앱 화면(iframe)은 페이지 이동(top)이 막혀 있고 새 탭만 허용 → 새 탭에서 로그인
-            url = kakao_auth_url(KAKAO_KEY, login_redirect(host), sign_state(party))
+            url = login_url(party)
             st.markdown(f'<a class="kbtn" href="{e(url)}" target="_blank" rel="noopener">카카오로 로그인</a>'
                         '<div class="kcap">새 탭에서 로그인돼요. 원래 탭은 새로고침하면 로그인 상태가 돼요</div>', unsafe_allow_html=True)
 
@@ -1732,7 +1750,22 @@ def main():
                     pool = sorted({m["name"].split(" (")[0] for r in rs for m in r["menus"]
                                    if m["price"] and (m.get("type") or "") not in NOT_MEAL and len(m["name"].split(" (")[0]) <= 9})
                     ss.roll_words = ["점심 뭐 먹지"] + [w + "?" for w in random.sample(pool, min(6, len(pool)))]
-                page_head("오늘 " + word_roller(ss.roll_words), f"{now.month}월 {now.day}일 {WEEKDAY[now.weekday()]}요일 · 학식 {n_in}곳 · 주변 식당 {len(places) - n_in}곳")
+                with st.container(key="home_head"):
+                    page_head("오늘 " + word_roller(ss.roll_words), f"{now.month}월 {now.day}일 {WEEKDAY[now.weekday()]}요일 · 학식 {n_in}곳 · 주변 식당 {len(places) - n_in}곳")
+                    with st.container(key="hdr_acct"):
+                        if user:
+                            st.button(my_nick[:1] or "나", key="hdr_me", help="내 정보 · 설정", on_click=home_to, args=("내정보",))
+                        elif login_url():  # 로그인은 새 탭에서 (배포 화면은 iframe이라 이동이 막힘)
+                            # 이번 접속에서 처음 홈을 볼 때만 말풍선으로 안내 (몇 초 뒤 스르르 사라짐)
+                            # 처음 본 뒤 8초 동안은 같은 말풍선을 그대로 그려서, 그 사이 다시 그려져도(쿠키 확인 등) 애니메이션이 안 끊김
+                            t0 = ss.setdefault("_login_tip", epoch())
+                            tip = ('<div class="hdr-tip" role="status">카카오톡으로 로그인하면<br>프로필·식사 기록이 저장돼요</div>'
+                                   if epoch() - t0 < 8 else "")
+                            st.markdown(f'<a class="hdr-login" href="{e(login_url())}" target="_blank" rel="noopener" '
+                                        'aria-label="카카오로 로그인" title="카카오로 로그인"><svg viewBox="0 0 24 24" fill="none" '
+                                        'stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'
+                                        '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></a>' + tip,
+                                        unsafe_allow_html=True)
                 st.markdown('<div class="hero"><div class="hero-t">오늘 뭐 먹을지<br>같이 정해 볼까요?</div>'
                             '<div class="hero-s">가서 먹을지 배달할지부터, 몇 가지만 답하면 딱 맞게 골라 드려요</div></div>', unsafe_allow_html=True)
                 st.button("이어서 추천받기" if 0 < ss.get("rec_step", 0) <= len(qs) else "추천받기", key="rec_start", type="primary",
@@ -1748,11 +1781,10 @@ def main():
                 if guest:
                     st.markdown(f'<div class="card prof"><div class="pf-av">{e(my_nick[:1])}</div><div>'
                                 f'<div class="pf-n">{e(my_nick)} <span style="font-size:12px;color:var(--muted)">비회원</span></div>'
-                                f'<div class="pf-s">카카오로 로그인하면 프로필·식사 기록을 저장할 수 있어요</div></div></div>',
+                                f'<div class="pf-s">오른쪽 위 아이콘으로 카카오 로그인하면 프로필·식사 기록이 저장돼요</div></div></div>',
                                 unsafe_allow_html=True)
                     st.button("나가기", key="guest_out", use_container_width=True, on_click=logout)
-                    login_button()
-                elif user:
+                elif user:  # 로그인은 아래 카드 대신 제목 오른쪽 위 아이콘에서만
                     mine_today = my_parties(state, me, today())
                     nxt = min((p for p, _ in mine_today if p["time"] >= now_hm), key=lambda p: p["time"], default=None)
                     n_week, recent = meal_summary(state, me, today())
@@ -1767,10 +1799,6 @@ def main():
                                 f'<div class="pf-s">{meal_txt}</div>'
                                 f'<div class="pf-pay">{pay_txt}</div></div></div>', unsafe_allow_html=True)
                     st.button("내 정보 · 설정", key="home_me", use_container_width=True, on_click=home_to, args=("내정보",))
-                else:
-                    st.markdown('<div class="card prof"><div class="pf-av off"></div><div><div class="pf-n">로그인이 필요해요</div>'
-                                '<div class="pf-s">로그인하면 내 모집과 프로필을 볼 수 있어요</div></div></div>', unsafe_allow_html=True)
-                    login_button()
         elif view == "추천":
             if not step:
                 step = ss.rec_step = 1

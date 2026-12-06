@@ -19,6 +19,11 @@ for v in ("학식", "찾기", "같이", "인기"):
     at.button(key=f"tile_{v}").click(); at.run()
     assert not at.exception, (v, at.exception)
     at.button(key="home_back").click(); at.run()
+# 제목 오른쪽 위 내 아이콘(이름 첫 글자)으로도 내 정보에 들어감
+assert at.button(key="hdr_me").label == "카"
+at.button(key="hdr_me").click(); at.run()
+assert not at.exception and any(b.key == "home_back" for b in at.button)
+at.button(key="home_back").click(); at.run()
 at.button(key="home_me").click(); at.run()
 f = next(x for x in at.text_input if x.label == "표시 이름")
 f.input("동근")
@@ -42,7 +47,9 @@ md = " ".join(m.value for m in at.markdown)
 assert "동근" in md, md[:300]
 # 로그아웃 상태: 로그인 안내 카드
 at2 = AppTest.from_file("app.py", default_timeout=60); at2.run()
-assert not at2.exception and "로그인이 필요해요" in " ".join(m.value for m in at2.markdown)
+md = " ".join(m.value for m in at2.markdown)  # 로그아웃: 아래 로그인 카드 없이, 제목 옆 아이콘 + 처음 한 번 안내 말풍선
+assert not at2.exception and "hdr-login" in md and "카카오톡으로 로그인하면" in md and "로그인이 필요해요" not in md
+assert not any('class="kbtn"' in m.value for m in at2.markdown)
 # 홈 추천받기: 질문에 칩·입력으로 하나씩 답하면 채팅처럼 쌓이고 추천 목록
 at2.button(key="rec_start").click(); at2.run()
 at2.pills(key="q_rec_how").set_value("가서 먹기"); at2.run()
@@ -134,7 +141,7 @@ next(b for b in at.button if b.label == "내 정보 삭제하고 로그아웃").
 at.run()
 assert not at.exception, at.exception
 assert "k42" not in json.load(open(os.environ["LUNCH_STATE"], encoding="utf-8")).get("profiles", {})
-assert "user" not in at.session_state and "로그인이 필요해요" in " ".join(m.value for m in at.markdown)
+assert "user" not in at.session_state and "hdr-login" in " ".join(m.value for m in at.markdown) and not any(b.key == "hdr_me" for b in at.button)
 
 # 고르기: 20곳씩 보여주고 '더 보기'
 at2.radio(key="nav").set_value("고르기")
