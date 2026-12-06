@@ -195,6 +195,24 @@ for meat in ["우삼겹 짬뽕라면", "경양식돈까스", "곰탕세트(보�
 assert {"오징어덮밥", "물막국수", "토마토파스타"} <= no_meat
 assert names(allm(no_words="고기는 빼고".split())) == no_meat == names(allm(no_words=["육류"]))
 assert not any("무한대패" in r["name"] for r, *_ in allm(no_words=["고기"]))
+# 메뉴를 모르는 가게는 카카오 분류(전체 경로)로: 이름에 고기 말이 없는 고깃집·횟집·중국집도 걸러짐
+assert app.kind_groups("한식 > 육류,고기 > 족발,보쌈 > 구구족") >= {"돼지고기", "고기"}
+assert app.kind_groups("한식 > 해물,생선 > 회") == {"해산물"} and app.kind_groups("") == set()
+assert "한식" in app.place_types({"name": "김가네한식뷔페", "category": "기타", "kind": ""})
+assert "한식" in app.place_types({"name": "등촌샤브칼국수 경기대역점", "category": "기타", "kind": "샤브샤브 > 등촌샤브칼국수"})
+places = lambda xs: {r["name"] for r, *_ in xs}
+assert "구구족 광교점" in places(allm()) and "구구족 광교점" not in places(allm(no_words=["고기"]))
+assert not {"구구족 광교점", "경동화로", "조선부뚜막 광교역점", "상원회관 광교점"} & places(allm(no_words=["돼지고기"]))
+assert not {"황금무지개 횟집", "하루", "코다리 냉면", "수원조개창고", "바람난장어"} & places(allm(no_words=["해산물"]))
+assert not {"중화식탁", "호중천", "경기대수련반점", "키친토리노"} & places(allm(no_words=["면"]))
+no_kr = places(allm(no_types=["한식"]))
+assert not {"등촌샤브칼국수 경기대역점", "김가네한식뷔페", "구구족 광교점"} & no_kr and "중화식탁" in no_kr
+assert not any((r.get("kind") or "").startswith(("술집", "간식")) for r, m, *_ in allm() if "카카오맵" in m["name"])  # 메뉴 모르는 술집·빵집은 점심 추천 안 함
+dk = app.recommend_delivery(app.DELIVERY, ["한식"], limit=9999)
+assert not any("한식" in app.place_types(d) or "뷔페 > 한식뷔페" in d.get("kind", "") or "칼국수" in d["name"] for d in dk)
+dm = app.recommend_delivery(app.DELIVERY, no_words=["고기"], limit=9999)
+assert not any(app.kind_groups(d.get("kind")) & {"소고기", "돼지고기", "닭고기", "고기"} for d in dm)
+assert not any(w in d["name"] for d in dm for w in ("족발", "보쌈", "고기", "치킨", "갈비", "맘스터치", "버거킹", "롯데리아"))
 # 주변 식당(메뉴 모름)은 식당 이름으로 거름: '닭' 빼면 숯닭집이 빠짐
 assert not any("숯닭" in r["name"] for r, *_ in allm(no_words=["닭"]))
 # 오늘 학식은 제목에 안 보이는 반찬까지 봄

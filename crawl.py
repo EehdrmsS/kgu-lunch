@@ -160,7 +160,7 @@ def delivery_nearby(key, lat, lng, radius=DELIVERY_RADIUS):
         if dist <= radius and d["id"] not in seen and not any(w in d["category_name"] for w in NOT_LUNCH):
             parts = d["category_name"].split(" > ")
             seen[d["id"]] = {"name": d["place_name"], "category": KAKAO_CAT.get((parts + [""])[1], "기타"),
-                             "sub": parts[-1] if len(parts) > 1 else "", "lat": float(d["y"]), "lng": float(d["x"]),
+                             "sub": parts[-1] if len(parts) > 1 else "", "kind": " > ".join(parts[1:]), "lat": float(d["y"]), "lng": float(d["x"]),
                              "address": d.get("road_address_name") or d.get("address_name", ""), "url": d["place_url"],
                              "dist": int(dist)}
     return sorted(seen.values(), key=lambda r: (r["dist"], r["name"]))
@@ -173,7 +173,7 @@ def kakao_to_restaurant(d, gate, prices=None):
     cat = (d["category_name"].split(" > ") + ["", ""])[1]
     r = {"name": d["place_name"], "where": "주변", "gate": gate, "category": KAKAO_CAT.get(cat, "기타"),
          "lat": float(d["y"]), "lng": float(d["x"]), "address": d.get("road_address_name", ""),
-         "url": d["place_url"], "source": "kakao",
+         "url": d["place_url"], "source": "kakao", "kind": " > ".join(d["category_name"].split(" > ")[1:]),  # 재료 거르기용 전체 분류
          "menus": [{"name": f"{cat or '메뉴'} (메뉴·가격은 카카오맵에서 확인)", "price": None}]}
     p = (prices or {}).get(d["place_name"], {})  # prices.json에 조사해둔 메뉴·카테고리 보정이 있으면 붙임
     if p.get("menus"):
