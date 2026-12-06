@@ -124,9 +124,17 @@ first = next(b for b in at2.button if b.key and b.key.startswith("pk|"))
 first.click(); at2.run()
 at2.toggle(key="pkm_on").set_value(True); at2.run()
 assert not at2.exception, at2.exception
-assert all(n in at2.session_state["pkm_sig"] for n, _ in at2.session_state["pkm_pool"])
+assert all(n in at2.session_state["pkm_sig"] for n in at2.session_state["pkm_pool"])
 at2.toggle(key="pkm_on").set_value(False); at2.run()
 assert len(at2.session_state["pkg_pool"]) == 8 and any(b.key == "pkg_reroll" for b in at2.button)
+# 후보 추가: 꽉 찬 8곳에 직접 적은 이름 넣기 → 맨 앞 후보가 빠지고, 바꾸기를 눌러도 직접 넣은 건 남음
+ms = at2.multiselect(key="pkg_pool")
+old = list(ms.value)
+ms.set_value(old + ["엄마집밥"]); at2.run()
+assert not at2.exception, at2.exception
+assert at2.session_state["pkg_pool"] == old[1:] + ["엄마집밥"] and "엄마집밥" in at2.session_state["pkg_free"]
+at2.button(key="pkg_reroll").click(); at2.run()
+assert at2.session_state["pkg_pool"][0] == "엄마집밥" and len(at2.session_state["pkg_pool"]) == 8
 at2.toggle(key="pkg_on").set_value(False); at2.run()
 more = [b for b in at2.button if b.label.startswith("더 보기")]
 assert more and sum(bool(b.key) and b.key.startswith("pk|") for b in at2.button) == 20
@@ -144,7 +152,7 @@ at2.radio(key="mapm_scope").set_value("푸드코트 전체"); at2.run()
 assert not at2.exception, at2.exception
 wide = set(at2.session_state["mapm_sig"])
 assert one < wide and len({i.split("|")[0] for i in wide}) > 1  # 여러 코너 메뉴가 후보로
-assert {i for i, _ in at2.session_state["mapm_pool"]} <= wide
+assert set(at2.session_state["mapm_pool"]) <= wide
 # 초대 링크로 비회원 입장: 로그인/비회원 선택 → 이름만 정하고 → 메뉴 골라 참여
 _app.update_state(lambda s: _app.add_party(s, "g1", "k500", "버거&타코", "23:59", nick="방장"))
 at3 = AppTest.from_file("app.py", default_timeout=60)

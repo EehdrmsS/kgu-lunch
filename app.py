@@ -1352,22 +1352,44 @@ def main():
             return None
         grp = chips_radio("게임 묶음", list(GAME_GROUPS), key=f"{key}_grp")
         kind = chips_radio("게임", GAME_GROUPS[grp], key=f"{key}_kind{list(GAME_GROUPS).index(grp)}")
-        sig = tuple(i for i, _ in cands)
-        if ss.get(f"{key}_sig") != sig:  # 조건이 바뀌면 후보를 새로
-            ss[f"{key}_sig"], ss[f"{key}_pool"] = sig, random.sample(cands, min(8, len(cands)))
-        pool = ss[f"{key}_pool"]
+        nm, mk = dict(cands), f"{key}_pool"
+        free = ss.setdefault(f"{key}_free", set())  # 직접 적어 넣은 후보 (목록에 없는 이름)
+
+        def refill():  # 직접 넣은 후보는 남기고 나머지를 무작위로 다시 채움 (게임 칸은 최대 8개)
+            mine = [i for i in ss.get(mk, []) if i in free]
+            ss[mk] = mine + [i for i, _ in random.sample(cands, min(8 - len(mine), len(cands)))]
+        sig = tuple(nm)
+        if ss.get(f"{key}_sig") != sig or mk not in ss:  # 조건이 바뀌거나 게임을 껐다 켜면(위젯 값이 지워짐) 후보를 새로
+            ss[f"{key}_sig"] = sig
+            refill()
         a_, b_ = st.columns([3, 1])
-        a_.caption(f"후보 {len(pool)}{unit}" + (f" (조건에 맞는 {len(cands)}{unit} 중 무작위)" if len(cands) > len(pool) else ""))
-        if len(cands) > len(pool):
-            b_.button("후보 바꾸기", key=f"{key}_reroll", use_container_width=True,
-                      on_click=lambda: ss.__setitem__(f"{key}_pool", random.sample(cands, len(pool))))
+        a_.caption(f"후보 {len(ss[mk])}{unit}" + (f" (조건에 맞는 {len(cands)}{unit} 중 무작위)" if len(cands) > 8 else ""))
+        if len(cands) > len([i for i in ss[mk] if i in nm]):
+            b_.button("후보 바꾸기", key=f"{key}_reroll", use_container_width=True, on_click=refill)
+        with st.expander("후보 보기 · 추가 · 빼기"):
+            pool = st.multiselect("후보", list(nm) + [i for i in ss[mk] if i not in nm], key=mk,
+                                  on_change=lambda: ss.__setitem__(mk, ss[mk][-8:]),  # 꽉 찬 채로 넣으면 먼저 있던 후보가 빠짐
+                                  format_func=lambda i: nm.get(i, i), accept_new_options=True, label_visibility="collapsed",
+                                  placeholder="목록에서 고르거나 이름을 적고 Enter")
+            st.caption("목록에 없는 곳은 이름을 적고 Enter. 게임 칸은 8개까지라 넘치면 먼저 있던 후보부터 빠져요.")
+        free.update(i for i in pool if i not in nm)
+        if len(pool) < 2:
+            st.caption("후보를 2개 이상 넣어 주세요.")
+            return None
         try:
-            v = minigame(game=kind, ids=[i for i, _ in pool], names=[n for _, n in pool], key=f"{key}_mg", default=None)
+            v = minigame(game=kind, ids=pool, names=[nm.get(i, i) for i in pool], key=f"{key}_mg", default=None)
         except Exception:  # shortcut: 컴포넌트를 못 띄우는 환경(pyarrow 없음)에선 게임만 건너뜀
             return None
-        pick = game_result(v, ss.get(f"{key}_seen"), sig)
+        pick = game_result(v, ss.get(f"{key}_seen"), pool)
         if pick is not None:
             ss[f"{key}_seen"] = v["n"]
+            ss[f"{key}_fw"] = pick if pick in free else None
+            if pick in free:  # 직접 넣은 후보는 앱 데이터가 없으니 여기서 결과만 보여 주고, 앞 결과는 지움
+                pick = ""
+        fw = ss.get(f"{key}_fw")
+        if fw in pool:
+            st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(fw)}</div>'
+                        f'<div class="s" style="margin-top:6px">직접 넣은 후보라 메뉴판은 없어요</div></div>', unsafe_allow_html=True)
         return pick
 
     def menu_game(r, key, budget=None):
