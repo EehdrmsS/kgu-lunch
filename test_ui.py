@@ -13,6 +13,13 @@ at.run()
 assert not at.exception, at.exception
 md = " ".join(m.value for m in at.markdown)
 assert "카톡닉" in md and "오늘 내 모집 0건" in md, md[:300]
+# 홈은 허브 + 하위 화면: 타일 4개, 내 정보 화면으로 들어가 설정
+assert {b.key for b in at.button} >= {"tile_학식", "tile_찾기", "tile_같이", "tile_인기", "rec_start", "home_me"}
+for v in ("학식", "찾기", "같이", "인기"):
+    at.button(key=f"tile_{v}").click(); at.run()
+    assert not at.exception, (v, at.exception)
+    at.button(key="home_back").click(); at.run()
+at.button(key="home_me").click(); at.run()
 f = next(x for x in at.text_input if x.label == "표시 이름")
 f.input("동근")
 next(x for x in at.text_input if x.label == "토스 아이디").input("dong")
@@ -29,12 +36,41 @@ assert st_["profiles"]["k42"] == {"nick": "동근", "toss": "dong", "kakao": "",
 # 저장한 취향이 추천·고르기 필터 기본값으로
 assert at.session_state["rec_budget"] == "8천원" and at.session_state["pk_where"] == "정문"
 assert at.session_state["rec_words"] == "해산물"
+at.button(key="home_back").click(); at.run()
 assert "토스 연결됨" in " ".join(m.value for m in at.markdown)
 md = " ".join(m.value for m in at.markdown)
 assert "동근" in md, md[:300]
 # 로그아웃 상태: 로그인 안내 카드
 at2 = AppTest.from_file("app.py", default_timeout=60); at2.run()
 assert not at2.exception and "로그인이 필요해요" in " ".join(m.value for m in at2.markdown)
+# 홈 추천받기: 질문에 칩·입력으로 하나씩 답하면 채팅처럼 쌓이고 추천 목록
+at2.button(key="rec_start").click(); at2.run()
+at2.pills(key="q_rec_how").set_value("가서 먹기"); at2.run()
+at2.pills(key="q_rec_budget").set_value("1만원"); at2.run()
+at2.pills(key="q_rec_where").set_value("전체"); at2.run()
+at2.button(key="rec_next").click(); at2.run()  # 빼고 싶은 종류: 없어요
+at2.text_input(key="q_words").input("해산물"); at2.run()
+at2.button(key="rec_next").click(); at2.run()
+assert not at2.exception, at2.exception
+md = " ".join(m.value for m in at2.markdown)
+assert "1만원 안에서" in md and "다 괜찮아요" in md and "해산물 빼고" in md and "추천 메뉴" in md, md[:400]
+assert any(b.key and b.key.startswith("rec|") for b in at2.button)
+# 배달로 다시: 예산·위치 질문은 건너뛰고 가게 종류 → 재료 → 2km 안 배달 가게 추천
+at2.button(key="rec_again").click(); at2.run()
+at2.pills(key="q_rec_how").set_value("배달"); at2.run()
+assert not at2.exception, at2.exception
+assert "가서 먹기" not in at2.pills(key="q_types_dl").options and "한식" in at2.pills(key="q_types_dl").options
+at2.pills(key="q_types_dl").set_value(["중식"]); at2.run()
+at2.button(key="rec_next").click(); at2.run()
+at2.text_input(key="q_words").input("고기"); at2.run()
+at2.button(key="rec_next").click(); at2.run()
+assert not at2.exception, at2.exception
+md = " ".join(m.value for m in at2.markdown)
+assert "배달시킬래요" in md and "배달 추천" in md and "1만원 안에서" not in md, md[:400]
+shops = [b for b in at2.button if b.key and b.key.startswith("recd|")]
+assert shops and not any("고기" in b.label or "치킨" in b.label or "중국요리" in b.label for b in shops)
+shops[0].click(); at2.run()
+assert any("배달 주문" in str(x.proto) for x in at2.get("link_button"))
 # 고르기에서 결정 → 홈 프로필에 식사 기록, 고르기에 '최근 간 곳 빼기'
 at.radio(key="nav").set_value("고르기"); at.run()
 at.button(key="mode_near").click(); at.run()
@@ -76,6 +112,7 @@ at.radio(key="nav").set_value("홈"); at.run()
 # 송금 계좌: 방금 카카오로 로그인한 세션만 등록 → 이 브라우저에선 전체 번호, 다른 브라우저(세션)에선 가림
 at.session_state["fresh_login"] = True
 at.run()
+at.button(key="home_me").click(); at.run()  # 계좌는 홈 → 내 정보 화면에
 at.text_input(key="ac_num").input("3333-01-2345678")
 at.text_input(key="ac_holder").input("동근")
 next(b for b in at.button if b.label == "계좌 저장").click(); at.run()
@@ -86,6 +123,7 @@ assert "3333012345678" in " ".join(m.value for m in at.markdown)  # 등록한 �
 other = AppTest.from_file("app.py", default_timeout=60)
 other.session_state["user"] = {"id": "k42", "nick": "동근"}
 other.run()
+other.button(key="home_me").click(); other.run()
 md_other = " ".join(m.value for m in other.markdown)
 assert "****5678" in md_other and "3333012345678" not in md_other  # 다른 브라우저는 가림
 
@@ -109,15 +147,13 @@ assert not at2.exception, at2.exception
 assert "오늘은 배달" in " ".join(m.value for m in at2.markdown) and any(b.key == "dl_more" for b in at2.button)
 at2.button(key="dl_rand").click(); at2.run()
 assert "오늘은 이거 시켜요" in " ".join(m.value for m in at2.markdown)
-at2.toggle(key="dlg_on").set_value(True); at2.run()  # 배달에서도 미니게임
-assert not at2.exception, at2.exception
-assert at2.radio(key="dlg_kind0").options == _app.GAME_GROUPS["바로 뽑기"]
+# 배달도 미니게임이 기본: 켜는 스위치 없이 게임 칩이 바로
+assert not any(t.key == "dlg_on" for t in at2.toggle) and at2.radio(key="dlg_kind").options == _app.GAMES
 at2.button(key="mode_back_dl").click(); at2.run()
 at2.button(key="mode_near").click(); at2.run()
-at2.toggle(key="pkg_on").set_value(True); at2.run()  # 근처: 미니게임 후보 8곳 + 게임 바꾸기
-for grp, k, g in (("바로 뽑기", "pkg_kind0", "사다리타기"), ("같이 하기", "pkg_kind1", "해적룰렛")):
-    at2.radio(key="pkg_grp").set_value(grp); at2.run()
-    at2.radio(key=k).set_value(g); at2.run()
+# 근처: 미니게임 후보 8곳이 바로 + 게임 바꾸기
+for g in ("사다리타기", "해적룰렛"):
+    at2.radio(key="pkg_kind").set_value(g); at2.run()
     assert not at2.exception, at2.exception
 # 식당 하나를 펼치면 그 안에서 메뉴도 게임으로
 first = next(b for b in at2.button if b.key and b.key.startswith("pk|"))
@@ -135,7 +171,13 @@ assert not at2.exception, at2.exception
 assert at2.session_state["pkg_pool"] == old[1:] + ["엄마집밥"] and "엄마집밥" in at2.session_state["pkg_free"]
 at2.button(key="pkg_reroll").click(); at2.run()
 assert at2.session_state["pkg_pool"][0] == "엄마집밥" and len(at2.session_state["pkg_pool"]) == 8
-at2.toggle(key="pkg_on").set_value(False); at2.run()
+# 조건에 맞는 곳 전부에서 뽑기: 후보 칸 대신 안내만, 직접 넣은 후보도 함께
+at2.toggle(key="pkg_all").set_value(True); at2.run()
+assert not at2.exception, at2.exception
+assert not any(m.key == "pkg_pool" for m in at2.multiselect)
+assert any("모두 같은 확률" in c.value for c in at2.caption)
+at2.toggle(key="pkg_all").set_value(False); at2.run()
+assert "엄마집밥" in at2.session_state["pkg_pool"]
 more = [b for b in at2.button if b.label.startswith("더 보기")]
 assert more and sum(bool(b.key) and b.key.startswith("pk|") for b in at2.button) == 20
 more[0].click()

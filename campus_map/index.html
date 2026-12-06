@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  html,body,#m{height:100%;margin:0}
+  body{font-family:'Pretendard Variable',Pretendard,-apple-system,'Malgun Gothic',sans-serif;color:#191F28}
+  *{scrollbar-width:none}*::-webkit-scrollbar{display:none}
+  .leaflet-container{background:#F2F1EC;font:inherit}
+  /* 위쪽: 앱의 검색창(바깥) 아래에 종류 칩 */
+  #chips{position:absolute;top:72px;left:0;right:0;z-index:600;display:flex;gap:6px;overflow-x:auto;padding:2px 12px 6px}
+  .chip{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:36px;padding:0 13px;border:none;border-radius:999px;
+        background:#fff;color:#191F28;font:600 13px/1 inherit;box-shadow:0 1px 4px rgba(0,0,0,.16);cursor:pointer}
+  .chip i{width:8px;height:8px;border-radius:50%}
+  .chip.on{background:#191F28;color:#fff}
+  .chip:focus-visible,.fab:focus-visible{outline:3px solid #2E90FA;outline-offset:2px}
+  /* 오른쪽: 둥근 버튼 */
+  #fabs{position:absolute;right:12px;top:124px;z-index:600;display:flex;flex-direction:column;gap:8px}
+  .fab{width:44px;height:44px;border:none;border-radius:12px;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.18);cursor:pointer;
+       display:grid;place-items:center;color:#191F28;font:700 20px/1 inherit}
+  .fab svg{width:20px;height:20px}
+  .zoom{display:flex;flex-direction:column;border-radius:12px;overflow:hidden;box-shadow:0 1px 5px rgba(0,0,0,.18)}
+  .zoom .fab{border-radius:0;box-shadow:none}.zoom .fab+.fab{border-top:1px solid #EEF0F3}
+  /* 핀: 물방울 모양 + 이름표 (가까이 볼 때만 이름) */
+  .pin{position:relative;width:28px;height:36px;transition:transform .18s}
+  .pin svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+  .pin .pl{position:absolute;left:50%;top:36px;transform:translateX(-50%);white-space:nowrap;font-weight:700;font-size:11px;color:#191F28;
+           text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff;pointer-events:none}
+  .far .pin .pl{display:none}
+  .pin.sel{transform:scale(1.3);transform-origin:50% 100%}.pin.sel .pl{display:block;font-size:12px}
+  .leaflet-marker-icon:has(.sel){z-index:9999!important}
+  .bl{background:none;border:none;box-shadow:none;font-size:11px;color:#8A4B2B;font-weight:700;text-shadow:0 0 3px #fff,0 0 3px #fff}
+  .bl::before{display:none}
+  .gt{background:#191F28;color:#fff;border:none;border-radius:999px;font-weight:700;font-size:11px;padding:3px 9px;box-shadow:none}
+  .gt::before{display:none}
+  .leaflet-tile-pane{filter:saturate(.55) brightness(1.05) contrast(.92)}
+  .leaflet-bottom.leaflet-right{bottom:112px}
+  .leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.75)!important;border-radius:6px}
+</style>
+</head>
+<body>
+<div id="m"></div>
+<div id="chips" role="toolbar" aria-label="종류로 거르기"></div>
+<div id="fabs">
+  <div class="zoom"><button class="fab" id="zin" type="button" aria-label="확대">+</button><button class="fab" id="zout" type="button" aria-label="축소">−</button></div>
+  <button class="fab" id="home" type="button" aria-label="캠퍼스 전체 보기">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#191F28" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 4l9 6.5V20H3z"/><path d="M9 20v-6h6v6"/></svg></button>
+  <button class="fab" id="me" type="button" aria-label="내 위치">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#191F28" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+</div>
+<script>
+// 캠퍼스 지도 컴포넌트: 앱(파이썬)이 {data, focus}를 주면 그리고, 핀을 누르면 {pick: 이름}, 빈 곳을 누르면 {pick: ""}를 돌려줌.
+// 지도는 한 번만 만들고, 이후엔 고른 곳(focus)만 바꿔서 다시 불러오지 않음.
+const send = (type, d) => parent.postMessage(Object.assign({isStreamlitMessage: true, type}, d), "*");
+const pick = (name) => send("streamlit:setComponentValue", {value: {pick: name, n: Date.now()}, dataType: "json"});
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const SLOW = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const TOP = 130, BOTTOM = 110;  // 위 검색창·칩, 아래 메뉴바에 가리지 않게
+let map, D, markers = {}, focus = null, cat = "전체", touched = false;
+
+function pinIcon(p, sel) {
+  const col = D.colors[p.c] || "#4E5968";
+  return L.divIcon({className: "", iconSize: [28, 36], iconAnchor: [14, 35],
+    html: `<div class="pin${sel ? " sel" : ""}"><svg viewBox="0 0 28 36" width="28" height="36">
+      <path d="M14 35s11-11.6 11-21A11 11 0 0 0 3 14c0 9.4 11 21 11 21z" fill="${col}" stroke="#fff" stroke-width="2"/>
+      <circle cx="14" cy="14" r="4.5" fill="#fff"/></svg><span class="pl">${esc(p.n)}</span></div>`});
+}
+function fitAll() {
+  const all = D.campus.length ? D.campus : D.pins.map((p) => [p.lat, p.lng]);
+  if (all.length) map.fitBounds(all, {paddingTopLeft: [16, TOP], paddingBottomRight: [16, BOTTOM], animate: !SLOW});
+}
+function show(name) {  // 고른 곳 강조 + 화면 위쪽(아래 시트에 안 가리게)으로 이동
+  if (focus && markers[focus]) markers[focus].setIcon(pinIcon(markers[focus].p, false));
+  focus = name && markers[name] ? name : null;
+  if (!focus) return;
+  const mk = markers[focus];
+  mk.setIcon(pinIcon(mk.p, true));
+  if (!map.hasLayer(mk)) mk.addTo(map);
+  const z = Math.max(map.getZoom(), 17), pt = map.project(mk.getLatLng(), z).add([0, map.getSize().y * 0.22]);
+  map.flyTo(map.unproject(pt, z), z, {animate: !SLOW, duration: 0.6});
+}
+function filter() {
+  document.querySelectorAll(".chip").forEach((b) => b.classList.toggle("on", b.dataset.c === cat));
+  Object.values(markers).forEach((mk) => {
+    const on = cat === "전체" || mk.p.c === cat || mk.p.n === focus;
+    on ? mk.addTo(map) : mk.remove();
+  });
+}
+function build() {
+  map = L.map("m", {zoomControl: false, zoomSnap: 0.5, attributionControl: false}).setView(D.center, 16);
+  L.control.attribution({position: "bottomright", prefix: false}).addTo(map);
+  // OSM 기본 지도를 앱 지도처럼 차분한 색으로 (키 없이 쓸 수 있는 타일)
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors"}).addTo(map);
+  if (D.campus.length) L.polygon(D.campus, {color: "#8FB79A", weight: 1.5, fillColor: "#DDEFE1", fillOpacity: 0.45, interactive: false}).addTo(map);
+  const caf = ["감성코어", "E-스퀘어", "복지관", "경기드림타워", "학생회관"];
+  D.buildings.forEach((b) => {
+    const hot = caf.includes(b.name);
+    const p = L.polygon(b.pts, {color: hot ? "#E8A584" : "#D5D8DC", weight: 1, fillColor: hot ? "#FFE3D5" : "#FFFFFF",
+                                fillOpacity: hot ? 0.95 : 0.8, interactive: false}).addTo(map);
+    if (b.name && hot) p.bindTooltip(esc(b.name.replace("경기대학교 ", "")), {permanent: true, direction: "center", className: "bl"});
+  });
+  D.gates.forEach((g) => L.marker([g.lat, g.lng], {icon: L.divIcon({className: "", html: ""}), interactive: false}).addTo(map)
+    .bindTooltip(esc(g.name), {permanent: true, direction: "top", className: "gt"}));
+  D.pins.forEach((p) => {
+    const mk = L.marker([p.lat, p.lng], {icon: pinIcon(p, false), title: p.n, riseOnHover: true, keyboard: true});
+    mk.p = p;
+    mk.on("click", (ev) => { L.DomEvent.stopPropagation(ev); show(p.n); pick(p.n); });
+    markers[p.n] = mk.addTo(map);
+  });
+  map.on("click", () => { if (focus) { show(null); filter(); pick(""); } });
+  const far = () => map.getContainer().classList.toggle("far", map.getZoom() < 17);
+  map.on("zoomend", far); far();
+  // 종류 칩
+  const cats = ["전체"].concat(Object.keys(D.colors).filter((c) => D.pins.some((p) => p.c === c)));
+  document.getElementById("chips").innerHTML = cats.map((c) =>
+    `<button class="chip" type="button" data-c="${esc(c)}">${c === "전체" ? "" : `<i style="background:${D.colors[c]}"></i>`}${esc(c)}</button>`).join("");
+  document.querySelectorAll(".chip").forEach((b) => b.onclick = () => { cat = b.dataset.c; filter(); });
+  filter();
+  document.getElementById("zin").onclick = () => map.zoomIn();
+  document.getElementById("zout").onclick = () => map.zoomOut();
+  document.getElementById("home").onclick = fitAll;
+  let meDot = null;
+  document.getElementById("me").onclick = () => map.locate({setView: true, maxZoom: 17});
+  map.on("locationfound", (e) => { meDot && meDot.remove();
+    meDot = L.circleMarker(e.latlng, {radius: 8, color: "#fff", weight: 3, fillColor: "#2E90FA", fillOpacity: 1}).addTo(map); });
+  const el = document.getElementById("m");
+  ["mousedown", "touchstart", "wheel"].forEach((ev) => el.addEventListener(ev, () => touched = true, {passive: true}));
+  // 처음 그릴 때 크기가 0이거나 바뀌면 다시 맞춤 (사용자가 움직이기 전까지만)
+  new ResizeObserver(() => { map.invalidateSize(); if (!touched && el.clientHeight > 200) focus ? show(focus) : fitAll(); }).observe(el);
+}
+window.addEventListener("message", (ev) => {
+  if (!ev.data || ev.data.type !== "streamlit:render") return;
+  const a = ev.data.args || {};
+  if (!map) { D = a.data; build(); }
+  if ((a.focus || null) !== focus) { show(a.focus || null); filter(); }
+  send("streamlit:setFrameHeight", {height: 600});
+});
+send("streamlit:componentReady", {apiVersion: 1});
+</script>
+</body>
+</html>

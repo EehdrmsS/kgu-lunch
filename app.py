@@ -53,6 +53,7 @@ def pick_list(rs, cat="전체", where="전체", budget=None):
 
 
 DELIVERY = DATA.get("delivery", {}).get("restaurants", [])  # crawl.py가 모은 경기대 3km 안 음식점
+ORDER_URL = {r["name"]: r["url"] for r in DELIVERY if r.get("url")}  # 배달 되는 곳 → 카카오맵 장소 페이지(전화·주문)
 
 
 def delivery_list(rs, cat="전체", max_m=3000):
@@ -152,83 +153,17 @@ def place_groups(rs):
     return list(out.items())
 
 
-def map_html(rs, geo, data, visits=None, focus=None):
-    """캠퍼스 모양(외곽선+건물) 위에 식당 핀. 핀 클릭 → 팝업에 메뉴 전체·가격·길찾기.
-    푸드코트는 핀 하나에 매장별 접이식 칸. focus 장소(식당 또는 푸드코트 이름)는 팝업을 열고 시작."""
-    from html import escape as e
-    visits = visits or {}
+def map_data(rs, geo, data):
+    """지도 컴포넌트(campus_map/)에 넘길 것: 장소별 핀 하나(푸드코트는 한 핀), 캠퍼스 모양, 정문·후문, 종류 색.
+    핀을 누르면 앱 아래 시트에 메뉴가 열리므로 메뉴는 넘기지 않음. 글자는 컴포넌트가 이스케이프해서 그림."""
+    pins = [{"n": place, "c": m[0]["category"], "lat": m[0]["lat"], "lng": m[0]["lng"]} for place, m in place_groups(rs)]
+    return {"pins": pins, "campus": geo.get("campus") or [], "buildings": geo.get("buildings") or [],
+            "gates": data["campus"].get("gates", []), "center": [data["campus"]["lat"], data["campus"]["lng"]],
+            "colors": CAT_COLORS}
 
-    def table(menus):
-        groups = by_type(menus)
-        rows = []
-        for t, ms in groups.items():
-            if len(groups) > 1:
-                rows.append(f"<tr class=g><td colspan=2>{e(t)}</td></tr>")
-            rows += [f"<tr><td>{e(m['name'])}</td><td class=p>{won(m['price'])}</td></tr>" for m in ms]
-        return f"<div class=mt><table>{''.join(rows)}</table></div>"
 
-    pins = []
-    for place, members in place_groups(rs):
-        r = members[0]
-        court = bool(r.get("court"))
-        info = "".join(f"<div class=i><b>{e(k)}</b> {e(v)}</div>" for k, v in (r.get("info") or {}).items())
-        allm = [m for x in members for m in x["menus"]]
-        head = (f"<div class=t>{e(place)}{' 푸드코트' if court else ''}</div>"
-                f"<div class=s>{e(r['category'])} · {e(r.get('gate') or r['where'])} · {price_range(allm)}"
-                + (f" · 매장 {len(members)}곳" if court else f" · 누적 {visits.get(r['name'], 0)}명") + f"</div>{info}")
-        if court:
-            body = "".join(f"<details><summary><b>{e(x['name'])}</b> · {price_range(x['menus'])} · {len(x['menus'])}개"
-                           f" · 누적 {visits.get(x['name'], 0)}명</summary>{table(x['menus'])}</details>" for x in members)
-        else:
-            body = table(r["menus"])
-        pop = (f"<div class=pp>{head}{body}<div class=f>{e(r.get('price_source', ''))}</div>"
-               f"<a href=\"{e(route_url(r))}\" target=_blank rel=noopener>카카오맵 길찾기</a></div>")
-        pins.append({"n": place, "c": r["category"], "lat": r["lat"], "lng": r["lng"], "in": r["where"] == "교내",
-                     "pop": pop})
-    payload = {"pins": pins, "campus": geo.get("campus") or [], "buildings": geo.get("buildings") or [],
-               "gates": data["campus"].get("gates", []), "center": [data["campus"]["lat"], data["campus"]["lng"]],
-               "colors": CAT_COLORS, "focus": focus}
-    js = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")  # </script> 끊김 방지
-    return """<!doctype html><html><head><meta charset=utf-8>
-<link rel=stylesheet href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<style>html,body,#m{height:100%;margin:0;font-family:system-ui,'Malgun Gothic',sans-serif}
-.leaflet-tile-pane{opacity:.35;filter:saturate(.4)}.pp{min-width:200px;max-width:260px}.t{font-weight:700;font-size:15px}
-.s{color:#666;font-size:12px;margin:2px 0 6px}.i{font-size:11px;color:#444}.mt{max-height:190px;overflow:auto;margin:6px 0;border-top:1px solid #eee}
-.mt table{width:100%;border-collapse:collapse;font-size:12px}.mt td{padding:2px 0;border-bottom:1px solid #f1f1f1}
-.mt td.p{text-align:right;white-space:nowrap;padding-left:8px}.mt tr.g td{font-weight:700;color:#B5420F;padding-top:6px}
-details{border-top:1px solid #eee;padding:3px 0}summary{cursor:pointer;font-size:12px}details .mt{max-height:170px}.f{font-size:10px;color:#999;margin-bottom:4px}
-.bl{background:none;border:none;box-shadow:none;font-size:10px;color:#333;font-weight:600;text-shadow:0 0 3px #fff}
-.gt{background:#222;color:#fff;border:none;font-weight:700}
-.lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}</style></head>
-<body><div id=m></div><script>
-const D=""" + js + """;
-const map=L.map('m',{zoomSnap:.5}).setView(D.center,16);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
-  attribution:'© OpenStreetMap contributors'}).addTo(map);
-if(D.campus.length) L.polygon(D.campus,{color:'#6B7684',weight:1.5,fillColor:'#FFFFFF',fillOpacity:.55}).addTo(map);
-const caf=['감성코어','E-스퀘어','복지관','경기드림타워','학생회관'];
-D.buildings.forEach(b=>{const hot=caf.includes(b.name);
-  const p=L.polygon(b.pts,{color:hot?'#C94A16':'#ADB5BD',weight:1,fillColor:hot?'#FFD6C2':'#E9ECEF',fillOpacity:.9}).addTo(map);
-  if(b.name) p.bindTooltip(b.name.replace('경기대학교 ',''),{permanent:hot,direction:'center',className:'bl'});});
-D.gates.forEach(g=>L.marker([g.lat,g.lng],{icon:L.divIcon({className:'',html:''})}).addTo(map)
-  .bindTooltip(g.name,{permanent:true,direction:'top',className:'gt'}));
-const groups={},byName={};
-D.pins.forEach(p=>{const col=D.colors[p.c]||'#333';
-  const mk=L.circleMarker([p.lat,p.lng],{radius:p.in?9:7,color:'#fff',weight:2,fillColor:col,fillOpacity:.95})
-    .bindPopup(p.pop,{maxWidth:280}).bindTooltip(p.n);
-  (groups[p.c]=groups[p.c]||L.layerGroup().addTo(map)).addLayer(mk); byName[p.n]=mk;});
-const ov={};Object.keys(D.colors).forEach(c=>{if(groups[c])ov[`<span class=lg><i style="background:${D.colors[c]}"></i>${c}</span>`]=groups[c];});
-L.control.layers(null,ov,{collapsed:window.innerWidth<600}).addTo(map);
-// 스트림릿 탭이 숨겨진 채(크기 0)로 그려지거나 크기가 바뀌면 다시 맞춤 — 사용자가 직접 움직이기 전까지만
-const el=document.getElementById('m'),all=D.pins.map(p=>[p.lat,p.lng]).concat(D.campus);let touched=false;
-['mousedown','touchstart','wheel'].forEach(ev=>el.addEventListener(ev,()=>touched=true,{passive:true}));
-function fit(){if(touched||el.clientWidth<200||el.clientHeight<200)return;map.invalidateSize();
-  const f=D.focus&&byName[D.focus];
-  if(f){map.setView(f.getLatLng(),17);f.closePopup();f.openPopup();}  // 다시 열어야 팝업이 화면 안으로 자동 이동
-  else if(all.length) map.fitBounds(D.campus.length?D.campus:all,{padding:[30,30]});}
-fit();new ResizeObserver(fit).observe(el);
-</script></body></html>"""
+def map_url(r):  # 카카오맵에서 그 자리에 핀 찍어 보기
+    return f"https://map.kakao.com/link/map/{urllib.parse.quote(r['name'])},{r['lat']},{r['lng']}"
 
 
 def route_url(r):
@@ -354,12 +289,15 @@ NOT_MEAL = {"사이드", "음료·카페"}  # 한 끼 추천에서 기본으로 
 FOOD_GROUPS = {
     "소고기": ["소고기", "쇠고기", "소불고기", "우삼겹", "차돌", "한우", "소머리", "육회", "규동", "갈비탕", "육개장", "스테이크",
             "비프", "양지", "아롱사태", "사골", "대창", "뚝배기불고기", "바싹불고기", "퍼싸오", "미트",
-            "냉면", "해장국", "떡만두국", "만둣국", ("타코", ("치킨", "포크")),  # 보통 소고기 육수·고기
+            "냉면", "해장국", "떡만두국", "만둣국", ("곰탕", ("돼지",)), "설렁탕", "도가니", "꼬리", "LA갈비", "떡갈비", "함박", "규카츠", ("타코", ("치킨", "포크")),  # 보통 소고기 육수·고기
             ("쌀국수", ("닭",)), ("버거", ("치킨", "통살", "포크", "싸이"))],
     "돼지고기": ["돼지", "돈육", "돈까스", "돈카츠", "돈코츠", "가츠", ("카츠", ("치킨",)), "제육", ("삼겹", ("우삼겹",)), "항정", "목살",
              "부타", "돼껍", "수육", "차슈", "스팸", "햄에그", "햄부대", "부대찌개", "베이컨", "소세지", "순대", "불백", "포크",
-             "고기듬뿍", "고기국밥", "고기국수", "오삼"],
-    "닭고기": ["닭", "치킨", "순살", "너겟", "통살", "불닭", "싸이버거"],
+             "고기듬뿍", "고기국밥", "고기국수", "오삼", "족발", "보쌈", "감자탕", "뼈해장", "등갈비", "순대국", "돼지국밥",
+             "탕수육", "동파육", "마파", "짜장", "짜파", ("햄", ("햄버거",)), "만두", ("국밥", ("콩나물", "황태", "북어", "굴", "시래기", "다슬기"))],
+    "닭고기": ["닭", "치킨", "순살", "너겟", "통살", "불닭", "싸이버거", "깐풍기", "유린기", "삼계", "백숙", "가라아게", "가라게", "오야꼬"],
+    # '고기'라고만 적으면 위 세 묶음 + 고기집 이름에 흔한 말 (메뉴를 모르는 주변 식당은 이름으로만 판단)
+    "고기": ["고기", "육류", "정육", "화로", "숯불", "대패", "곱창", "막창", "샤브", "부리또", "케밥", "갈비", "오리", "양꼬치", "bbq"],
     "해산물": ["해물", "새우", "에비", "오징어", "낙지", "연어", "참치", "게살", "크래미", "바지락", "어묵", "명란", "활어",
             "회덮밥", "물회", "서더리", "날치", "짬뽕", "오삼", "짜조"],
     "매운 것": ["매운", "매콤", "맵", "마라", "불닭", "얼큰", "짬뽕", "고추", "육개장", "부대찌개", "짜글이", "쫄면", "비빔냉면",
@@ -381,7 +319,9 @@ FOOD_ALIASES = {
     "튀김": ["튀김", "튀긴", "튀김류", "기름진"],
     "치즈": ["치즈", "유제품"],
 }
-_ALIAS_TO_GROUP = {a: g for g, al in FOOD_ALIASES.items() for a in al}
+_ALIAS_TO_GROUP = {a: [g] for g, al in FOOD_ALIASES.items() for a in al}
+_ALIAS_TO_GROUP.update({a: ["소고기", "돼지고기", "닭고기", "고기"] for a in ["고기", "고기류", "육류", "육식", "meat"]})  # '고기'는 세 묶음 전부
+_SAY = ("빼고", "빼줘", "빼주세요", "말고", "없이", "제외", "싫어", "싫어요", "못먹어", "못먹어요", "안먹어", "안먹어요")  # 문장으로 적어도 재료만 남게
 
 
 def expand_words(words):
@@ -390,11 +330,14 @@ def expand_words(words):
     for w in (x.strip().lower() for x in words):
         if not w:
             continue
-        g = _ALIAS_TO_GROUP.get(w)
-        if g:
-            if g not in groups:
-                groups.append(g)
-                rules += [t if isinstance(t, tuple) else (t, ()) for t in FOOD_GROUPS[g]]
+        if w in _SAY:
+            continue
+        gs = _ALIAS_TO_GROUP.get(w) or _ALIAS_TO_GROUP.get(w.rstrip("은는이가요"))  # '고기는', '해산물이' 같은 조사
+        if gs:
+            for g in gs:
+                if g not in groups:
+                    groups.append(g)
+                    rules += [t if isinstance(t, tuple) else (t, ()) for t in FOOD_GROUPS[g]]
         elif len(w) >= 2:  # '매운 것'의 '것' 같은 한 글자는 무시
             literal.append(w)
             rules.append((w, ()))
@@ -1044,12 +987,118 @@ def lan_url():
 PAGES = ["홈", "지도", "고르기", "같이 먹기"]
 WHERES = ["전체", "교내", "정문", "후문"]
 BUDGETS = {"6천원": 6000, "8천원": 8000, "1만원": 10000, "1만5천원": 15000, "상관없음": None}
-REC_KEYS = ["rec_budget", "rec_where", "rec_types", "rec_words", "rec_unknown"]
+REC_KEYS = ["rec_how", "rec_budget", "rec_where", "rec_types", "rec_words", "rec_unknown"]
+REC_HOW = ["가서 먹기", "배달"]
+REC_QS = [("rec_how", "오늘은 가서 드실래요, 배달시킬래요?"), ("rec_budget", "예산은 얼마 정도 생각하세요?"), ("rec_where", "어디서 드실래요?"),
+          ("rec_types", "오늘은 빼고 싶은 종류가 있나요? (여러 개 골라도 돼요)"), ("rec_words", "못 먹거나 빼고 싶은 재료가 있나요?")]
+
+
+def rec_qs(how):
+    """배달은 메뉴·가격을 모르고 3km 안 어디든 오니 예산·위치 질문을 건너뜀"""
+    return [q for q in REC_QS if how != "배달" or q[0] not in ("rec_budget", "rec_where")]
+
+
+def recommend_delivery(ds, no_types=(), no_words=(), limit=12, jitter=None, near=2000):
+    """배달 추천: 메뉴를 모르니 가게 이름·종류로만 거름 ('고기' 빼면 '육류,고기'·'치킨' 가게가 빠짐). 가까운 곳 위주 + 무작위 조금."""
+    rules, _, _ = expand_words(no_words)
+    out = [d for d in ds if d.get("dist", 0) <= near and d["category"] not in no_types
+           and not text_has(f'{d["name"]} {d["category"]} {d.get("sub") or ""}'.lower(), rules)]
+    out.sort(key=lambda d: d.get("dist", 0) / near + (jitter.random() * .8 if jitter else 0))
+    return out[:limit]
+
+
+def rec_said(k, v):
+    """추천받기 채팅에서 내 답을 말풍선 글로"""
+    if k == "rec_how":
+        return "배달시킬래요" if v == "배달" else "가서 먹을래요"
+    if k == "rec_budget":
+        return "상관없어요" if v == "상관없음" else f"{v} 안에서"
+    if k == "rec_where":
+        return "어디든 좋아요" if v == "전체" else f"{v}에서"
+    if k == "rec_types":
+        return ", ".join(v) + " 빼고" if v else "다 괜찮아요"
+    w = " ".join(x for x in v.split() if x not in _SAY)  # "고기 빼고"라고 적어도 "고기 빼고 빼고"가 안 되게
+    return f"{w} 빼고" if w else "없어요"
 CROWD_CLS = {"여유": "ok", "보통": "mid", "붐빔": "busy", "운영 안 함": "no"}
 SPOTS = ["식당 앞에서 바로", "정문", "후문", "중앙도서관 앞", "학생회관 앞", "경기드림타워 앞"]
 WEEKDAY = "월화수목금토일"
 
 # 앱처럼 보이게: 밝은 테마 + 카드 + 하단 탭바. 특정 영역만 꾸밀 땐 .xxx-marker를 넣고 :has()로 그 블록만 잡음
+def _svg_uri(name):
+    return "data:image/svg+xml;base64," + base64.b64encode((DIR / "img" / name).read_bytes()).decode()
+
+
+# 고르기 첫 화면 카드: 오른쪽에 그림, 마우스를 올리거나 키보드로 오면 주황 테두리
+MODE_CSS = "<style>" + "".join(
+    f".st-key-{k} button{{background-image:url({_svg_uri(f)})!important}}" for k, f in
+    (("mode_near", "mode_near.svg"), ("mode_dl", "mode_dl.svg"))) + """
+.st-key-mode_near button,.st-key-mode_dl button{min-height:156px!important;padding:24px 140px 24px 22px!important;
+  background-repeat:no-repeat!important;background-position:right 18px center!important;background-size:116px auto!important;
+  border:2px solid transparent!important;transition:border-color .15s,background-color .15s,box-shadow .15s}
+.st-key-mode_near button:hover,.st-key-mode_dl button:hover,.st-key-mode_near button:focus-visible,.st-key-mode_dl button:focus-visible{
+  border-color:var(--brand)!important;background-color:var(--soft)!important;box-shadow:0 6px 18px rgba(201,74,22,.16)!important}
+.st-key-mode_near button:hover p:first-child,.st-key-mode_dl button:hover p:first-child{color:var(--brand-text)!important}
+@media (prefers-reduced-motion:reduce){.st-key-mode_near button,.st-key-mode_dl button{transition:none}}
+/* 홈 추천받기: 첫 카드 + 채팅 말풍선 */
+.hero{background:#fff url(""" + _svg_uri("mode_near.svg") + """) no-repeat right 14px center/108px auto;border-radius:24px;
+  padding:26px 132px 26px 22px;margin:4px 0 10px}
+.hero-t{font-size:22px;font-weight:800;line-height:1.35;color:var(--ink)}
+.hero-s{font-size:14px;color:var(--sub);margin-top:8px}
+.st-key-rec_start button{min-height:56px;border-radius:16px}.st-key-rec_start button p{font-size:17px;font-weight:800}
+.chat{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}
+.chat .bot,.chat .me{max-width:85%;padding:11px 14px;font-size:15px;line-height:1.45}
+.chat .bot{align-self:flex-start;background:#fff;color:var(--ink);font-weight:600;border-radius:18px 18px 18px 4px}
+.chat .me{align-self:flex-end;background:var(--brand);color:#fff;font-weight:700;border-radius:18px 18px 4px 18px}
+/* DM처럼: 내 답이 오른쪽 아래에서 톡 → 상대가 입력 중(점 3개) → 질문이 왼쪽 아래에서 톡 → 답하는 칩이 서서히 */
+.chat .bot-wrap{align-self:flex-start;max-width:85%;position:relative}.chat .bot-wrap .bot{max-width:none}
+.chat .me.new{transform-origin:100% 100%;animation:dm-pop .34s cubic-bezier(.2,.9,.3,1.15) both}
+.chat .bot.new{transform-origin:0 100%;animation:dm-pop .36s cubic-bezier(.2,.9,.3,1.15) .95s both}
+.chat .typing{position:absolute;left:0;top:0;display:flex;gap:4px;align-items:center;height:40px;padding:0 15px;box-sizing:border-box;
+  background:#fff;border-radius:18px 18px 18px 4px;transform-origin:0 100%;opacity:0;animation:dm-typing 1.05s ease .2s both}
+.chat .typing i{width:7px;height:7px;border-radius:50%;background:#ADB5BD;animation:dm-dot .9s ease-in-out infinite}
+.chat .typing i:nth-child(2){animation-delay:.15s}.chat .typing i:nth-child(3){animation-delay:.3s}
+[class*="st-key-rec_ans"],.st-key-rec_res{animation:dm-rise .32s ease-out 1.15s both;scroll-margin-bottom:130px}
+@keyframes dm-pop{from{opacity:0;transform:translateY(12px) scale(.9)}to{opacity:1;transform:none}}
+@keyframes dm-typing{0%{opacity:0;transform:scale(.6)}18%,82%{opacity:1;transform:none}100%{opacity:0;transform:scale(.95)}}
+@keyframes dm-dot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+@keyframes dm-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.st-key-rec_js{position:absolute!important;width:0;height:0;overflow:hidden}
+/* 홈 허브 타일 2×2 */
+.st-key-home_tiles button{min-height:96px;display:block;text-align:left;background:#fff;border:2px solid transparent;border-radius:18px;
+  padding:16px;transition:border-color .15s,background-color .15s}
+.st-key-home_tiles button>div,.st-key-home_tiles button>div>span{justify-content:flex-start;width:100%}
+.st-key-home_tiles button p{display:block;margin:0;font-size:13px;color:var(--muted);white-space:normal;text-align:left}
+.st-key-home_tiles button p:first-child{font-size:16px;color:var(--ink);margin-bottom:4px}
+.st-key-home_tiles button:hover,.st-key-home_tiles button:focus-visible{border-color:var(--brand);background:var(--soft)}
+.st-key-home_tiles button:hover p:first-child{color:var(--brand-text)}
+/* 홈 화면 전환: 들어갈 땐 오른쪽에서, 허브로 돌아올 땐 왼쪽에서 밀려 들어옴 */
+[class*="st-key-hv_"]{animation:hv-in .3s cubic-bezier(.2,.8,.2,1) both}
+.st-key-hv_hub{animation-name:hv-back}
+@keyframes hv-in{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes hv-back{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+/* 지도 탭: 지도가 화면 전체 바탕, 검색창·시트·메뉴바는 그 위에 */
+.st-key-map_bg{position:absolute!important;width:0;height:0;overflow:visible}
+.st-key-map_bg iframe{position:fixed!important;inset:0;width:100vw!important;height:100vh!important;height:100dvh!important;border:0;z-index:0}
+.st-key-map_top{position:fixed!important;top:12px;left:50%;transform:translateX(-50%);width:min(696px,calc(100% - 24px));z-index:30}
+.st-key-map_top [data-baseweb="select"]>div{min-height:52px;border:none;border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.16);
+  background:#fff url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMTkxRjI4IiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48Y2lyY2xlIGN4PSIxMSIgY3k9IjExIiByPSI3Ii8+PHBhdGggZD0ibTIwIDIwLTMuNS0zLjUiLz48L3N2Zz4=) no-repeat 16px center/20px;padding-left:34px}
+.st-key-map_top [data-baseweb="select"] div,.st-key-map_top [data-baseweb="select"] input{font-size:16px}
+.st-key-map_top [data-baseweb="select"] svg{display:none}  /* 검색창처럼: 드롭다운 화살표 숨김 */
+.st-key-map_sheet{position:fixed!important;left:50%;bottom:calc(66px + var(--navgap) + env(safe-area-inset-bottom));
+  width:min(720px,100%);max-height:min(58vh,560px);overflow-y:auto;overscroll-behavior:contain;z-index:30;box-sizing:border-box;
+  background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.14);padding:22px 16px 16px;
+  transform:translateX(-50%);animation:sheet-up .34s cubic-bezier(.2,.8,.2,1) both}
+.st-key-map_sheet::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:#D0D5DD;margin:-12px auto 6px}
+.st-key-map_sheet .card{box-shadow:none;padding-left:0;padding-right:0}
+.st-key-map_close{position:absolute!important;top:14px;right:14px;width:auto!important;z-index:2}
+.st-key-map_close button{min-height:36px;width:36px;padding:0;border-radius:50%;background:#F2F4F6;border:none}
+@keyframes sheet-up{from{opacity:0;transform:translate(-50%,48px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (prefers-reduced-motion:reduce){.st-key-map_sheet{animation:none}}
+/* 스크롤 막대는 숨기고 스크롤은 그대로 */
+*{scrollbar-width:none}*::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion:reduce){.chat .new,[class*="st-key-rec_ans"],.st-key-rec_res,[class*="st-key-hv_"]{animation:none!important}.chat .typing{display:none}}
+</style>"""
+
 APP_CSS = """<style>
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css');
 /* 색 역할: 주황(--brand)은 화면당 주 버튼 하나에만. 글씨는 모두 WCAG AA 4.5:1 이상 (docs/UX_개선_검토.md) */
@@ -1218,9 +1267,10 @@ def main():
     import streamlit.components.v1 as components
     cookie_bridge = components.declare_component("cookie_bridge", path=str(DIR / "cookie_bridge"))
     minigame = components.declare_component("minigame", path=str(DIR / "minigame"))
+    campus_map = components.declare_component("campus_map", path=str(DIR / "campus_map"))
 
     st.set_page_config(page_title="경기대 점심 뭐먹지", page_icon="🍚", layout="centered", initial_sidebar_state="collapsed")
-    st.markdown(APP_CSS + '<span class="css-marker"></span>', unsafe_allow_html=True)
+    st.markdown(APP_CSS + "\n" + MODE_CSS + '<span class="css-marker"></span>', unsafe_allow_html=True)  # 줄을 나눠야 둘째 <style>도 HTML로 읽힘
     ss = st.session_state
     ss.setdefault("tray", {})
     if ss.get("nav") not in PAGES:  # 탭 이름이 바뀐 뒤 예전 값이 남아 있으면 초기화
@@ -1303,6 +1353,19 @@ def main():
     now_hm = now.strftime("%H:%M")
 
     # ---- 공용 동작 (버튼 on_click 콜백: 다음 화면 그리기 전에 실행됨) ----
+    def home_to(view=None):
+        """홈 안의 화면 이동: None이면 허브로. 추천은 처음이면 첫 질문부터"""
+        if view == "추천" and not ss.get("rec_step"):
+            ss.rec_step = 1
+        if view:
+            ss.home_view = view
+        else:
+            ss.pop("home_view", None)
+
+    def sub_head(title, sub):  # 홈 하위 화면 머리: ← 홈 + 제목
+        st.button("← 홈", key="home_back", on_click=home_to)
+        page_head(title, sub)
+
     def go(page, **kw):
         ss.nav = page
         for k, v in kw.items():
@@ -1339,19 +1402,19 @@ def main():
             st.markdown(f'<span class="chips-marker{" scroll" if scroll else ""}"></span>', unsafe_allow_html=True)
             return st.radio(label_, options, key=key, horizontal=True, label_visibility="collapsed")
 
-    def game_panel(cands, key, toggle="미니게임으로 고르기", unit="곳", wide=None):
-        """미니게임으로 고르기: cands [(id, 보일 이름)] 중 최대 8개를 후보로.
-        wide = (이름, 더 넓은 후보)를 주면 범위를 고르는 칩을 띄움 (예: 푸드코트 전체 코너).
-        새로 뽑힌 id, 새 판을 시작했으면 "", 그 밖엔 None을 돌려줌."""
-        if len(cands) < 2 and not wide or not st.toggle(toggle, key=f"{key}_on"):
-            return None
+    def game_panel(cands, key, toggle="미니게임으로 고르기", unit="곳", wide=None, always=False):
+        """미니게임으로 고르기: cands [(id, 보일 이름)] 중 최대 8개를 후보로 (또는 전부에서).
+        always=True면 켜는 스위치 없이 바로 게임 (고르기 화면의 기본). wide = (이름, 더 넓은 후보)면 범위 칩.
+        순서: 게임 칩 → 게임 → 결과 칸(spot) → 후보 조절(접힘). 결과가 게임 바로 아래 보이게.
+        돌려줌 (pick, spot): pick은 새로 뽑힌 id / 새 판이면 "" / 그 밖엔 None, spot은 결과 카드를 그릴 칸."""
+        if len(cands) < 2 and not wide or not (always or st.toggle(toggle, key=f"{key}_on")):
+            return None, None
         if wide and len(wide[1]) > len(cands):
             if chips_radio("범위", ["이 코너에서", wide[0]], key=f"{key}_scope") != "이 코너에서" or len(cands) < 2:
                 cands = wide[1]
         if len(cands) < 2:
-            return None
-        grp = chips_radio("게임 묶음", list(GAME_GROUPS), key=f"{key}_grp")
-        kind = chips_radio("게임", GAME_GROUPS[grp], key=f"{key}_kind{list(GAME_GROUPS).index(grp)}")
+            return None, None
+        kind = chips_radio("게임", GAMES, key=f"{key}_kind", scroll=True)
         nm, mk = dict(cands), f"{key}_pool"
         free = ss.setdefault(f"{key}_free", set())  # 직접 적어 넣은 후보 (목록에 없는 이름)
 
@@ -1362,24 +1425,31 @@ def main():
         if ss.get(f"{key}_sig") != sig or mk not in ss:  # 조건이 바뀌거나 게임을 껐다 켜면(위젯 값이 지워짐) 후보를 새로
             ss[f"{key}_sig"] = sig
             refill()
-        a_, b_ = st.columns([3, 1])
-        a_.caption(f"후보 {len(ss[mk])}{unit}" + (f" (조건에 맞는 {len(cands)}{unit} 중 무작위)" if len(cands) > 8 else ""))
-        if len(cands) > len([i for i in ss[mk] if i in nm]):
-            b_.button("후보 바꾸기", key=f"{key}_reroll", use_container_width=True, on_click=refill)
-        with st.expander("후보 보기 · 추가 · 빼기"):
-            pool = st.multiselect("후보", list(nm) + [i for i in ss[mk] if i not in nm], key=mk,
-                                  on_change=lambda: ss.__setitem__(mk, ss[mk][-8:]),  # 꽉 찬 채로 넣으면 먼저 있던 후보가 빠짐
-                                  format_func=lambda i: nm.get(i, i), accept_new_options=True, label_visibility="collapsed",
-                                  placeholder="목록에서 고르거나 이름을 적고 Enter")
-            st.caption("목록에 없는 곳은 이름을 적고 Enter. 게임 칸은 8개까지라 넘치면 먼저 있던 후보부터 빠져요.")
-        free.update(i for i in pool if i not in nm)
-        if len(pool) < 2:
-            st.caption("후보를 2개 이상 넣어 주세요.")
-            return None
-        try:
-            v = minigame(game=kind, ids=pool, names=[nm.get(i, i) for i in pool], key=f"{key}_mg", default=None)
-        except Exception:  # shortcut: 컴포넌트를 못 띄우는 환경(pyarrow 없음)에선 게임만 건너뜀
-            return None
+        ss[mk] = ss[mk]  # 후보 칸을 안 그리는 판(전부에서 뽑기)에도 고른 후보를 기억
+        box, spot = st.container(), st.container()  # 위젯은 아래 접힌 칸에 두고, 게임·결과를 먼저 그림
+        with st.expander("후보 보기 · 바꾸기 · 추가"):
+            if len(cands) > 8 and st.toggle(f"조건에 맞는 {len(cands):,}{unit} 전부에서 뽑기", key=f"{key}_all"):
+                pool = list(nm) + [i for i in ss[mk] if i not in nm]  # 게임이 판마다 8개를 새로 뽑아 그림 → 모두 같은 확률
+                note = f"후보 {len(pool):,}{unit} 전부 · 시작할 때마다 8{unit}이 새로 올라와요 (모두 같은 확률)"
+            else:
+                if len(cands) > len([i for i in ss[mk] if i in nm]):
+                    st.button("다른 후보로 바꾸기", key=f"{key}_reroll", use_container_width=True, on_click=refill)
+                pool = st.multiselect("후보", list(nm) + [i for i in ss[mk] if i not in nm], key=mk,
+                                      on_change=lambda: ss.__setitem__(mk, ss[mk][-8:]),  # 꽉 찬 채로 넣으면 먼저 있던 후보가 빠짐
+                                      format_func=lambda i: nm.get(i, i), accept_new_options=True, label_visibility="collapsed",
+                                      placeholder="목록에서 고르거나 이름을 적고 Enter")
+                st.caption("목록에 없는 곳은 이름을 적고 Enter. 게임 칸은 8개까지라 넘치면 먼저 있던 후보부터 빠져요.")
+                free.update(i for i in pool if i not in nm)
+                note = f"후보 {len(pool)}{unit}" + (f" · 조건에 맞는 {len(cands):,}{unit} 중 무작위" if len(cands) > 8 else "")
+        with box:
+            if len(pool) < 2:
+                st.caption("후보를 2개 이상 넣어 주세요. (아래 '후보 보기')")
+                return None, spot
+            try:
+                v = minigame(game=kind, ids=pool, names=[nm.get(i, i) for i in pool], key=f"{key}_mg", default=None)
+            except Exception:  # shortcut: 컴포넌트를 못 띄우는 환경(pyarrow 없음)에선 게임만 건너뜀
+                return None, spot
+            st.caption(note)
         pick = game_result(v, ss.get(f"{key}_seen"), pool)
         if pick is not None:
             ss[f"{key}_seen"] = v["n"]
@@ -1388,9 +1458,12 @@ def main():
                 pick = ""
         fw = ss.get(f"{key}_fw")
         if fw in pool:
-            st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(fw)}</div>'
-                        f'<div class="s" style="margin-top:6px">직접 넣은 후보라 메뉴판은 없어요</div></div>', unsafe_allow_html=True)
-        return pick
+            with spot:
+                st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(fw)}</div>'
+                            f'<div class="s" style="margin-top:6px">직접 넣은 후보라 메뉴판은 없어요</div></div>', unsafe_allow_html=True)
+                st.link_button("카카오맵에서 찾기", "https://map.kakao.com/link/search/" + urllib.parse.quote(fw),
+                               type="primary", use_container_width=True)
+        return pick, spot
 
     def menu_game(r, key, budget=None):
         """식당 안에서 메뉴 돌리기: 같은 미니게임으로 메뉴 하나 → 담기·결정.
@@ -1402,20 +1475,34 @@ def main():
         allc = items(court) if len(court) > 1 else {}
         ids = {**mine, **allc}
         name = lambda i: ids[i][1]["name"].split(" (")[0]
-        won_ = game_panel([(i, name(i)) for i in mine], key, toggle="메뉴도 게임으로 고르기", unit="개",
-                          wide=("푸드코트 전체", [(i, name(i)) for i in allc]) if allc else None)
+        won_, spot = game_panel([(i, name(i)) for i in mine], key, toggle="메뉴도 게임으로 고르기", unit="개",
+                                wide=("푸드코트 전체", [(i, name(i)) for i in allc]) if allc else None)
         if won_ is not None:
             ss[f"{key}_won"] = won_ or None
         hit = ss.get(f"{key}_won")
         if not (ss.get(f"{key}_on") and hit in ids):
             return
         r, m = ids[hit]
+        with spot or st.container():
+            menu_result(r, m, key)
+
+    def menu_result(r, m, key):
         st.markdown(f'<div class="result"><div class="k">오늘의 메뉴</div><div class="n">{e(m["name"].split(" (")[0])}</div>'
                     f'<div style="margin-top:6px"><span class="chip brand">{e(label(r))}</span>'
                     f'<span class="chip">{won(m["price"])}</span></div></div>', unsafe_allow_html=True)
         c1, c2 = st.columns(2)
         c1.button("장바구니에 담기", key=f"{key}_tray", on_click=tray_add, args=(ss.tray, r, m), use_container_width=True)
         c2.button("이걸로 결정", key=f"{key}_ok", on_click=decide, args=([r["name"]],), use_container_width=True, type="primary")
+        find_or_order(r, key, on_map=key == "mapm")
+
+    def find_or_order(r, key, on_map=False):
+        """게임 결과 아래: 지도에서 보기 + (배달 되는 곳이면) 배달 주문"""
+        acts = [] if on_map else [lambda c: c.button("지도에서 보기", key=f"{key}_map", on_click=open_menu, args=(r["name"],),
+                                                     use_container_width=True)]
+        if r["name"] in ORDER_URL:
+            acts.append(lambda c: c.link_button("배달 주문 · 전화", ORDER_URL[r["name"]], use_container_width=True))
+        for c, act in zip(st.columns(len(acts)) if acts else [], acts):
+            act(c)
 
     def result_card(r, m, key):
         st.markdown(f'<div class="result"><div class="k">오늘의 추천</div><div class="n">{e(m["name"].split(" (")[0])}</div>'
@@ -1554,114 +1641,16 @@ def main():
 
     # =============== 🏠 홈 ===============
     if page == PAGES[0]:
-        n_in = sum(1 for p in places.values() if p[0]["where"] == "교내")
-        if "roll_words" not in ss:  # 세션마다 한 번 뽑음: 크롤링한 메뉴 중 짧은 이름 6개 (가격 아는 식사 메뉴)
-            pool = sorted({m["name"].split(" (")[0] for r in rs for m in r["menus"]
-                           if m["price"] and (m.get("type") or "") not in NOT_MEAL and len(m["name"].split(" (")[0]) <= 9})
-            ss.roll_words = ["점심 뭐 먹지"] + [w + "?" for w in random.sample(pool, min(6, len(pool)))]
-        page_head("오늘 " + word_roller(ss.roll_words), f"{now.month}월 {now.day}일 {WEEKDAY[now.weekday()]}요일 · 학식 {n_in}곳 · 주변 식당 {len(places) - n_in}곳")
-        # ---- 내 프로필 ----
-        if guest:
-            st.markdown(f'<div class="card prof"><div class="pf-av">{e(my_nick[:1])}</div><div>'
-                        f'<div class="pf-n">{e(my_nick)} <span style="font-size:12px;color:var(--muted)">비회원</span></div>'
-                        f'<div class="pf-s">카카오로 로그인하면 프로필·식사 기록을 저장할 수 있어요</div></div></div>',
-                        unsafe_allow_html=True)
-            st.button("나가기", key="guest_out", use_container_width=True, on_click=logout)
-            login_button()
-        elif user:
-            mine_today = my_parties(state, me, today())
-            nxt = min((p for p, _ in mine_today if p["time"] >= now_hm), key=lambda p: p["time"], default=None)
-            n_week, recent = meal_summary(state, me, today())
-            meal_txt = (f'이번 주 {n_week}번 결정 · 최근 {e(", ".join(label(by_name[r]) if r in by_name else r for r in recent))}'
-                        if recent else "아직 결정한 식당이 없어요")
-            pay_txt = " · ".join(n + " 연결됨" for n, k in (("토스", "toss"), ("카카오페이", "kakao")) if profile.get(k)) or "송금 정보 없음"
-            nxt_txt = (f'{e(nxt["time"])} {e(label(by_name[nxt["place"]]) if nxt["place"] in by_name else nxt["place"])}'
-                       if nxt else "예정된 모집 없음")
-            st.markdown(f'<div class="card prof"><div class="pf-av">{e(my_nick[:1])}</div><div>'
-                        f'<div class="pf-n">{e(my_nick)}</div>'
-                        f'<div class="pf-s">오늘 내 모집 {len(mine_today)}건 · {nxt_txt}</div>'
-                        f'<div class="pf-s">{meal_txt}</div>'
-                        f'<div class="pf-pay">{pay_txt}</div></div></div>', unsafe_allow_html=True)
-            c1, c2 = st.columns(2)
-            c1.button("내 모집 보기", use_container_width=True, on_click=go, args=(PAGES[3],), kwargs={"only_mine": True})
-            c2.button("로그아웃", key="home_logout", use_container_width=True, on_click=logout)
-            with st.expander("프로필 · 결제 설정"):
-                with st.form("profile", border=False):
-                    st.markdown('<div class="fh">기본 정보</div>', unsafe_allow_html=True)
-                    st.text_input("표시 이름", my_nick, key="pf_nick", max_chars=20, help="모집과 정산에 보이는 이름이에요")
-                    st.markdown('<div class="fh">결제 · 정산</div>', unsafe_allow_html=True)
-                    st.text_input("토스 아이디", profile.get("toss", ""), key="pf_toss", placeholder="toss.me/ 뒤에 오는 아이디")
-                    st.text_input("카카오페이 송금 링크", profile.get("kakao", ""), key="pf_kakao", placeholder="https://qr.kakaopay.com/…",
-                                  help="카카오페이 → 송금 → 송금코드 → 링크 복사")
-                    st.radio("기본 정산 방식", ["메뉴별", "N빵"], key="pf_split", horizontal=True,
-                             index=1 if profile.get("split") == "N빵" else 0, help="내가 방장인 모집의 정산 화면에 먼저 선택돼요")
-                    st.markdown('<div class="fh">내 취향</div>', unsafe_allow_html=True)
-                    a, b = st.columns(2)
-                    a.selectbox("기본 예산", list(BUDGETS), key="pf_budget", index=list(BUDGETS).index(profile.get("budget", "1만원")))
-                    b.selectbox("자주 가는 곳", WHERES, key="pf_where", index=WHERES.index(profile.get("where", "전체")))
-                    st.text_input("못 먹는 재료", profile.get("avoid", ""), key="pf_avoid", max_chars=60, placeholder="예: 해산물, 오이")
-                    st.form_submit_button("저장", type="primary", use_container_width=True, on_click=save_profile)
-                st.caption("저장한 예산·위치·못 먹는 재료는 추천과 고르기에 미리 채워져요.")
-                account_section()
-                st.markdown('<div class="fh">내 정보 삭제</div>', unsafe_allow_html=True)
-                sure = st.checkbox("프로필·송금 정보와 참여 중인 모집에서 나를 지울게요 (되돌릴 수 없어요)", key="del_me_sure")
-                st.button("내 정보 삭제하고 로그아웃", disabled=not sure, use_container_width=True,
-                          on_click=lambda: (act(delete_me, me), logout()))
-                st.caption("카카오 연결까지 끊으려면 카카오톡 → 설정 → 카카오계정 → 연결된 서비스 관리에서 이 앱을 해제하세요.")
-        else:
-            st.markdown('<div class="card prof"><div class="pf-av off"></div><div><div class="pf-n">로그인이 필요해요</div>'
-                        '<div class="pf-s">로그인하면 내 모집과 프로필을 볼 수 있어요</div></div></div>', unsafe_allow_html=True)
-            login_button()
-        # ---- 조건 추천: 조건 → 추천 목록 → 메뉴를 누르면 식당·혼잡도 → 결정 / 메뉴판 / 같이 먹기 ----
-        for k in REC_KEYS:  # 다른 탭 다녀와도 조건 유지
+        view = ss.get("home_view")
+        for k in REC_KEYS:  # 다른 탭 다녀와도 답 유지
             if k not in ss and "_" + k in ss:
                 ss[k] = ss["_" + k]
-        ss.setdefault("rec_budget", "1만원")
+        for k, v in (("rec_how", "가서 먹기"), ("rec_budget", "1만원"), ("rec_where", "전체"), ("rec_types", []), ("rec_words", "")):
+            ss.setdefault(k, v)
         all_types = sorted({m.get("type") or r["category"] for r in rs for m in r["menus"]} - NOT_MEAL)
-        section("조건으로 추천받기", "예산 · 위치 · 싫은 것")
-        budget_lbl = chips_radio("예산", list(BUDGETS), key="rec_budget", scroll=True)
-        where = chips_radio("위치", WHERES, key="rec_where")
-        no_types = st.multiselect("먹기 싫은 종류", all_types, key="rec_types", label_visibility="collapsed",
-                                  placeholder="먹기 싫은 종류 (예: 면류, 돈까스)")
-        no_words = st.text_input("빼고 싶은 단어", key="rec_words", label_visibility="collapsed", max_chars=60,
-                                 placeholder="빼고 싶은 재료 (예: 해산물, 매운)")
-        _, used, _ = expand_words(re.split(r"[,\s]+", no_words))
-        if used:
-            st.caption("함께 빼는 메뉴 → " + " / ".join(
-                f"{g}: {', '.join(t if isinstance(t, str) else t[0] for t in FOOD_GROUPS[g][:8])} 등" for g in used))
-        with_unknown = st.checkbox("가격 모르는 메뉴도 포함", key="rec_unknown")
-        for k in REC_KEYS:
-            ss["_" + k] = ss[k]
-        c1, c2 = st.columns([2, 1])
-        lucky = False
-        if c1.button("추천 받기", type="primary", use_container_width=True):
-            ss.rec_on, ss.rec_seed, ss.rec_sel = True, random.random(), None
-        if c2.button("아무거나 하나", use_container_width=True):
-            ss.rec_on, ss.rec_seed, lucky = True, random.random(), True
-
-        if ss.get("rec_on"):
-            words = [w for w in re.split(r"[,\s]+", no_words) if w]
-            recs = recommend(rs, BUDGETS[budget_lbl], where, no_types, words, with_unknown, visits, now,
-                             state.get("log", []), state["parties"], jitter=random.Random(ss.get("rec_seed", 0)))
-            if lucky and recs:
-                r_, m_ = random.choice(recs)[:2]
-                ss.rec_sel = f"{r_['name']}|{m_['name']}"
-            section(f"추천 메뉴 {len(recs)}개", "누르면 식당 정보와 혼잡도")
-            if not recs:
-                st.markdown('<div class="card" style="text-align:center;color:var(--muted)">조건에 맞는 메뉴가 없어요. '
-                            '예산을 올리거나 빼는 조건을 줄여보세요.</div>', unsafe_allow_html=True)
-            for i, (r, m, _, why) in enumerate(recs, 1):
-                k = f"{r['name']}|{m['name']}"
-                sel_ = ss.get("rec_sel") == k
-                with st.container():
-                    st.markdown(f'<span class="rec-marker{" on" if sel_ else ""}"></span>', unsafe_allow_html=True)
-                    st.button(f"**{i}. {m['name'].split(' (')[0]}** *{won(m['price'])}*\n\n"
-                              f"{label(r)} · {r.get('gate') or r['where']} · {' · '.join(why)}",
-                              key=f"rec|{k}", use_container_width=True,
-                              on_click=lambda k=k: ss.__setitem__("rec_sel", None if ss.get("rec_sel") == k else k))
-                if sel_:
-                    rec_detail(r, m, BUDGETS[budget_lbl])
-
+        step = ss.get("rec_step", 0)
+        qs = rec_qs(ss.rec_how)
+        to_dl = ss.rec_how == "배달"
         weekly = DATA.get("weekly", {}).get("days", {}).get(today())
         dorm = DATA.get("dorm_weekly", {}).get("days", {}).get(today(), {})
         cards = []
@@ -1671,120 +1660,332 @@ def main():
             cards.append(("기숙사 점심", "11:00~13:30", dorm["점심"]))
         if dorm.get("저녁"):
             cards.append(("기숙사 저녁", "17:00~19:00", dorm["저녁"]))
-        if cards:
-            section("오늘의 학식", f"{now.month}/{now.day} 홈페이지 식단")
-            st.markdown('<div class="grid2">' + "".join(
-                f'<div class="today"><span class="l">{t}</span><span class="t">{s}</span>'
-                f'<div class="m">{" · ".join(e(x) for x in d if x != "쌀밥")}</div></div>' for t, s, d in cards) + "</div>",
-                unsafe_allow_html=True)
-
         open_parties = [p for p in state["parties"] if p["date"] == today() and party_status(p, now_hm) == "모집중"]
-        section("같이 먹을 사람", f"모집중 {len(open_parties)}건")
-        if open_parties:
-            st.markdown('<div class="card">' + "".join(
-                f'<div class="row"><div><div class="n">{e(p["time"])} · {e(label(by_name[p["place"]]) if p["place"] in by_name else p["place"])}</div>'
-                f'<div class="s">{e(", ".join(shown(m.get("nick") or m["name"]) for m in members_of(p)))}</div></div>'
-                f'<div class="p">{count_text(p)}</div></div>' for p in open_parties[:3]) + "</div>",
-                unsafe_allow_html=True)
-        st.button("같이 먹기 보러가기" if open_parties else "내가 먼저 모집하기", use_container_width=True,
-                  on_click=go, args=(PAGES[3],))
-
         ranking = sorted(((n, v) for n, v in visits.items() if n in by_name), key=lambda kv: -kv[1])[:5]
-        if ranking:
-            section("인기 식당", "누적 이용객")
-            st.markdown('<div class="card">' + "".join(
-                f'<div class="row"><div><span class="rank">{i}</span><span class="n">{e(label(by_name[n]))}</span></div>'
-                f'<div class="p">{v}명</div></div>' for i, (n, v) in enumerate(ranking, 1)) + "</div>", unsafe_allow_html=True)
 
-        section("메뉴 찾기", "교내·주변 전체")
-        q = st.text_input("검색", placeholder="메뉴나 식당 이름 (예: 돈까스, 쌀국수, 위델가)", label_visibility="collapsed")
-        where = chips_radio("어디서", WHERES, key="home_where")
-        lo, hi = st.slider("가격대(원)", 0, 20000, (0, 20000), step=500, key="price1")
-        rows = [(r, m) for r, m in filter_menus(rs, lo=lo, hi=hi)
-                if (where == "전체" or (r["where"] == "교내" if where == "교내" else r.get("gate") == where))
-                and (not q.strip() or q.strip() in m["name"] or q.strip() in label(r))]
-        rows.sort(key=lambda rm: (rm[1]["price"] is None, rm[1]["price"] or 0))
-        st.markdown(f'<div class="card">' + ("".join(
-            f'<div class="row"><div><div class="n">{e(m["name"])}</div><div class="s">{e(label(r))} · {e(r.get("gate") or r["where"])}</div></div>'
-            f'<div class="p">{won(m["price"])}</div></div>' for r, m in rows[:40]) or '<div class="s">찾는 메뉴가 없어요</div>')
-            + (f'<div class="s" style="padding-top:8px">외 {len(rows) - 40}개 · 검색어를 더 구체적으로 적어보세요</div>' if len(rows) > 40 else "")
-            + "</div>", unsafe_allow_html=True)
+        if not view:
+            # ---- 허브: 추천받기 + 화면 4개로 가는 타일 + 내 카드 (한 화면에 다 쌓지 않고 눌러서 들어감) ----
+            with st.container(key="hv_hub"):
+                n_in = sum(1 for p in places.values() if p[0]["where"] == "교내")
+                if "roll_words" not in ss:  # 세션마다 한 번 뽑음: 크롤링한 메뉴 중 짧은 이름 6개 (가격 아는 식사 메뉴)
+                    pool = sorted({m["name"].split(" (")[0] for r in rs for m in r["menus"]
+                                   if m["price"] and (m.get("type") or "") not in NOT_MEAL and len(m["name"].split(" (")[0]) <= 9})
+                    ss.roll_words = ["점심 뭐 먹지"] + [w + "?" for w in random.sample(pool, min(6, len(pool)))]
+                page_head("오늘 " + word_roller(ss.roll_words), f"{now.month}월 {now.day}일 {WEEKDAY[now.weekday()]}요일 · 학식 {n_in}곳 · 주변 식당 {len(places) - n_in}곳")
+                st.markdown('<div class="hero"><div class="hero-t">오늘 뭐 먹을지<br>같이 정해 볼까요?</div>'
+                            '<div class="hero-s">가서 먹을지 배달할지부터, 몇 가지만 답하면 딱 맞게 골라 드려요</div></div>', unsafe_allow_html=True)
+                st.button("이어서 추천받기" if 0 < ss.get("rec_step", 0) <= len(qs) else "추천받기", key="rec_start", type="primary",
+                          use_container_width=True, on_click=home_to, args=("추천",))
+                tiles = [("학식", "오늘의 학식", f"{len(cards)}곳 식단" if cards else "오늘은 식단 없음"),
+                         ("찾기", "메뉴 찾기", "교내·주변 전체"),
+                         ("같이", "같이 먹을 사람", f"모집중 {len(open_parties)}건"),
+                         ("인기", "인기 식당", "누적 이용객 순")]
+                with st.container(key="home_tiles"):
+                    for row in (tiles[:2], tiles[2:]):
+                        for c, (v, t, sub) in zip(st.columns(2), row):
+                            c.button(f"**{t}**\n\n{sub}", key=f"tile_{v}", use_container_width=True, on_click=home_to, args=(v,))
+                if guest:
+                    st.markdown(f'<div class="card prof"><div class="pf-av">{e(my_nick[:1])}</div><div>'
+                                f'<div class="pf-n">{e(my_nick)} <span style="font-size:12px;color:var(--muted)">비회원</span></div>'
+                                f'<div class="pf-s">카카오로 로그인하면 프로필·식사 기록을 저장할 수 있어요</div></div></div>',
+                                unsafe_allow_html=True)
+                    st.button("나가기", key="guest_out", use_container_width=True, on_click=logout)
+                    login_button()
+                elif user:
+                    mine_today = my_parties(state, me, today())
+                    nxt = min((p for p, _ in mine_today if p["time"] >= now_hm), key=lambda p: p["time"], default=None)
+                    n_week, recent = meal_summary(state, me, today())
+                    meal_txt = (f'이번 주 {n_week}번 결정 · 최근 {e(", ".join(label(by_name[r]) if r in by_name else r for r in recent))}'
+                                if recent else "아직 결정한 식당이 없어요")
+                    pay_txt = " · ".join(n + " 연결됨" for n, k in (("토스", "toss"), ("카카오페이", "kakao")) if profile.get(k)) or "송금 정보 없음"
+                    nxt_txt = (f'{e(nxt["time"])} {e(label(by_name[nxt["place"]]) if nxt["place"] in by_name else nxt["place"])}'
+                               if nxt else "예정된 모집 없음")
+                    st.markdown(f'<div class="card prof"><div class="pf-av">{e(my_nick[:1])}</div><div>'
+                                f'<div class="pf-n">{e(my_nick)}</div>'
+                                f'<div class="pf-s">오늘 내 모집 {len(mine_today)}건 · {nxt_txt}</div>'
+                                f'<div class="pf-s">{meal_txt}</div>'
+                                f'<div class="pf-pay">{pay_txt}</div></div></div>', unsafe_allow_html=True)
+                    st.button("내 정보 · 설정", key="home_me", use_container_width=True, on_click=home_to, args=("내정보",))
+                else:
+                    st.markdown('<div class="card prof"><div class="pf-av off"></div><div><div class="pf-n">로그인이 필요해요</div>'
+                                '<div class="pf-s">로그인하면 내 모집과 프로필을 볼 수 있어요</div></div></div>', unsafe_allow_html=True)
+                    login_button()
+        elif view == "추천":
+            if not step:
+                step = ss.rec_step = 1
+            with st.container(key="hv_rec"):
+                def answer(k, v):  # 답 저장 → 다음 질문 (마지막이면 추천 시작)
+                    if k == "rec_how" and v != ss.rec_how:  # 배달/가서 먹기는 종류 목록이 달라서 고른 종류를 비움
+                        ss.rec_types = ss._rec_types = []
+                    ss[k] = ss["_" + k] = v
+                    qs_ = rec_qs(ss.rec_how)
+                    ss.rec_step = [q[0] for q in qs_].index(k) + 2
+                    if ss.rec_step > len(qs_):
+                        ss.rec_on, ss.rec_seed, ss.rec_sel = True, random.random(), None
+                sub_head("추천받기", f"질문 {step}/{len(qs)}" if step <= len(qs) else "답한 조건으로 골랐어요")
+                done = qs[:step - 1]  # 지난 말풍선은 가만히, 방금 한 내 답과 새 질문만 DM처럼 올라옴
+                if step > len(qs):  # 결과 화면: 긴 대화 대신 내 답을 한 줄로
+                    chat = f'<div class="me new">{e(" · ".join(rec_said(k, ss[k]) for k, _ in qs))}</div>'
+                else:
+                    chat = "".join(f'<div class="bot">{q}</div><div class="me{" new" if i == len(done) - 1 else ""}">{e(rec_said(k, ss[k]))}</div>'
+                                   for i, (k, q) in enumerate(done))
+                chat += ('<div class="bot-wrap"><div class="typing" aria-hidden="true"><i></i><i></i><i></i></div>'
+                         f'<div class="bot new">{qs[step - 1][1] if step <= len(qs) else "이렇게 골라 봤어요! 누르면 " + ("주문 링크가" if to_dl else "식당 정보가") + " 나와요"}</div></div>')
+                st.markdown(f'<div class="chat">{chat}</div>', unsafe_allow_html=True)
+                with st.container(key="rec_js"):  # 새 질문이 나오면 답하는 곳까지 부드럽게 내려 줌 (화면 밖에 있을 때만)
+                    st.html(f"""<script>/* {step} */setTimeout(() => {{
+                      const a = document.querySelector('[class*="st-key-rec_ans"], .st-key-rec_res');
+                      a && a.scrollIntoView({{behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest'}});
+                    }}, 900);</script>""", unsafe_allow_javascript=True)
+                if step <= len(qs):
+                    with st.container(key=f"rec_ans{step}"):
+                        k = qs[step - 1][0]
+                        tk = "q_types_dl" if to_dl else "q_types"  # 배달은 가게 종류, 가서 먹기는 메뉴 종류
+                        if k in ("rec_how", "rec_budget", "rec_where"):  # 칩 하나 누르면 바로 다음 질문
+                            st.pills("답", {"rec_how": REC_HOW, "rec_budget": list(BUDGETS)}.get(k, WHERES), key=f"q_{k}",
+                                     label_visibility="collapsed", on_change=lambda k=k: ss[f"q_{k}"] and answer(k, ss[f"q_{k}"]))
+                            nxt = None
+                        elif k == "rec_types":
+                            st.pills("답", [c for c in CATS if c != "학식"] if to_dl else all_types, key=tk, selection_mode="multi",
+                                     default=ss.rec_types, label_visibility="collapsed")
+                            nxt = lambda: answer("rec_types", ss[tk])
+                        else:
+                            st.text_input("답", ss.rec_words, key="q_words", max_chars=60, label_visibility="collapsed",
+                                          placeholder="예: 해산물, 매운, 오이")
+                            _, used, _ = expand_words(re.split(r"[,\s]+", ss.q_words))
+                            if used:
+                                st.caption("함께 빼는 메뉴 → " + " / ".join(
+                                    f"{g}: {', '.join(t if isinstance(t, str) else t[0] for t in FOOD_GROUPS[g][:8])} 등" for g in used))
+                            nxt = lambda: answer("rec_words", ss.q_words)
+                        c1, c2 = st.columns(2)
+                        c1.button("← 이전", key="rec_back", use_container_width=True,
+                                  on_click=lambda: ss.__setitem__("rec_step", ss.rec_step - 1) if ss.rec_step > 1 else home_to())
+                        if nxt:
+                            c2.button("다음" if ss.get(tk if k == "rec_types" else "q_words") else "없어요, 다음", key="rec_next",
+                                      type="primary", use_container_width=True, on_click=nxt)
+                budget_lbl, where, no_types, no_words = ss.rec_budget, ss.rec_where, ss.rec_types, ss.rec_words
+                lucky = False
+                with_unknown = ss.get("rec_unknown", False)
+                if step > len(qs):
+                    with st.container(key="rec_res"):
+                        if not to_dl:
+                            with_unknown = st.checkbox("가격 모르는 메뉴도 포함", key="rec_unknown")
+                            ss._rec_unknown = with_unknown
+                        c1, c2 = st.columns(2)
+                        c1.button("처음부터 다시", key="rec_again", use_container_width=True,
+                                  on_click=lambda: (ss.__setitem__("rec_step", 1), ss.__setitem__("rec_on", False)))
+                        if c2.button("아무거나 하나", use_container_width=True):
+                            ss.rec_seed, lucky = random.random(), True
+
+                if step > len(qs) and ss.get("rec_on") and to_dl:
+                    words = [w for w in re.split(r"[,\s]+", no_words) if w]
+                    ds = recommend_delivery(DELIVERY, no_types, words, jitter=random.Random(ss.get("rec_seed", 0)))
+                    if lucky and ds:
+                        ss.rec_sel = random.choice(ds)["name"]
+                    section(f"배달 추천 {len(ds)}곳", "2km 안 · 누르면 주문 링크")
+                    if not ds:
+                        st.markdown('<div class="card empty">조건에 맞는 가게가 없어요. 빼는 조건을 줄여보세요.</div>', unsafe_allow_html=True)
+                    for i, d in enumerate(ds, 1):
+                        sel_ = ss.get("rec_sel") == d["name"]
+                        with st.container():
+                            st.markdown(f'<span class="rec-marker{" on" if sel_ else ""}"></span>', unsafe_allow_html=True)
+                            st.button(f"**{i}. {d['name']}**\n\n{d['sub'] or d['category']} · {d['dist'] / 1000:.1f}km",
+                                      key=f"recd|{d['name']}|{i}", use_container_width=True,
+                                      on_click=lambda n=d["name"]: ss.__setitem__("rec_sel", None if ss.get("rec_sel") == n else n))
+                        if sel_:
+                            c1, c2 = st.columns(2)
+                            c1.link_button("지도에서 보기", map_url(d), use_container_width=True)
+                            c2.link_button("배달 주문 · 전화", d["url"], type="primary", use_container_width=True)
+                    st.caption("메뉴와 가격은 카카오맵·배달앱에서 확인하세요. 재료는 가게 이름·종류로만 걸러요.")
+                if step > len(qs) and ss.get("rec_on") and not to_dl:
+                    words = [w for w in re.split(r"[,\s]+", no_words) if w]
+                    recs = recommend(rs, BUDGETS[budget_lbl], where, no_types, words, with_unknown, visits, now,
+                                     state.get("log", []), state["parties"], jitter=random.Random(ss.get("rec_seed", 0)))
+                    if lucky and recs:
+                        r_, m_ = random.choice(recs)[:2]
+                        ss.rec_sel = f"{r_['name']}|{m_['name']}"
+                    section(f"추천 메뉴 {len(recs)}개", "누르면 식당 정보와 혼잡도")
+                    if not recs:
+                        st.markdown('<div class="card" style="text-align:center;color:var(--muted)">조건에 맞는 메뉴가 없어요. '
+                                    + ("위의 '가격 모르는 메뉴도 포함'을 켜거나 " if not with_unknown else "")
+                                    + '예산을 올리거나 빼는 조건을 줄여보세요.</div>', unsafe_allow_html=True)
+                    for i, (r, m, _, why) in enumerate(recs, 1):
+                        k = f"{r['name']}|{m['name']}"
+                        sel_ = ss.get("rec_sel") == k
+                        with st.container():
+                            st.markdown(f'<span class="rec-marker{" on" if sel_ else ""}"></span>', unsafe_allow_html=True)
+                            st.button(f"**{i}. {m['name'].split(' (')[0]}** *{won(m['price'])}*\n\n"
+                                      f"{label(r)} · {r.get('gate') or r['where']} · {' · '.join(why)}",
+                                      key=f"rec|{k}", use_container_width=True,
+                                      on_click=lambda k=k: ss.__setitem__("rec_sel", None if ss.get("rec_sel") == k else k))
+                        if sel_:
+                            rec_detail(r, m, BUDGETS[budget_lbl])
+        else:
+            with st.container(key=f"hv_{view}"):
+                if view == "학식":
+                    sub_head("오늘의 학식", f"{now.month}/{now.day} 홈페이지 식단")
+                    if cards:
+                        st.markdown('<div class="grid2">' + "".join(
+                            f'<div class="today"><span class="l">{t}</span><span class="t">{s}</span>'
+                            f'<div class="m">{" · ".join(e(x) for x in d if x != "쌀밥")}</div></div>' for t, s, d in cards) + "</div>",
+                            unsafe_allow_html=True)
+                    else:
+                        st.markdown('<div class="card empty">오늘은 올라온 학식 식단이 없어요.</div>', unsafe_allow_html=True)
+                elif view == "같이":
+                    sub_head("같이 먹을 사람", f"오늘 모집중 {len(open_parties)}건")
+                    if open_parties:
+                        st.markdown('<div class="card">' + "".join(
+                            f'<div class="row"><div><div class="n">{e(p["time"])} · {e(label(by_name[p["place"]]) if p["place"] in by_name else p["place"])}</div>'
+                            f'<div class="s">{e(", ".join(shown(m.get("nick") or m["name"]) for m in members_of(p)))}</div></div>'
+                            f'<div class="p">{count_text(p)}</div></div>' for p in open_parties) + "</div>",
+                            unsafe_allow_html=True)
+                    st.button("같이 먹기 보러가기" if open_parties else "내가 먼저 모집하기", use_container_width=True,
+                              on_click=go, args=(PAGES[3],))
+                elif view == "인기":
+                    sub_head("인기 식당", "누적 이용객 순")
+                    if ranking:
+                        st.markdown('<div class="card">' + "".join(
+                            f'<div class="row"><div><span class="rank">{i}</span><span class="n">{e(label(by_name[n]))}</span></div>'
+                            f'<div class="p">{v}명</div></div>' for i, (n, v) in enumerate(ranking, 1)) + "</div>", unsafe_allow_html=True)
+                    else:
+                        st.markdown('<div class="card empty">아직 이용 기록이 없어요.</div>', unsafe_allow_html=True)
+                elif view == "찾기":
+                    sub_head("메뉴 찾기", "교내·주변 전체")
+                    q = st.text_input("검색", placeholder="메뉴나 식당 이름 (예: 돈까스, 쌀국수, 위델가)", label_visibility="collapsed")
+                    where = chips_radio("어디서", WHERES, key="home_where")
+                    lo, hi = st.slider("가격대(원)", 0, 20000, (0, 20000), step=500, key="price1")
+                    rows = [(r, m) for r, m in filter_menus(rs, lo=lo, hi=hi)
+                            if (where == "전체" or (r["where"] == "교내" if where == "교내" else r.get("gate") == where))
+                            and (not q.strip() or q.strip() in m["name"] or q.strip() in label(r))]
+                    rows.sort(key=lambda rm: (rm[1]["price"] is None, rm[1]["price"] or 0))
+                    st.markdown(f'<div class="card">' + ("".join(
+                        f'<div class="row"><div><div class="n">{e(m["name"])}</div><div class="s">{e(label(r))} · {e(r.get("gate") or r["where"])}</div></div>'
+                        f'<div class="p">{won(m["price"])}</div></div>' for r, m in rows[:40]) or '<div class="s">찾는 메뉴가 없어요</div>')
+                        + (f'<div class="s" style="padding-top:8px">외 {len(rows) - 40}개 · 검색어를 더 구체적으로 적어보세요</div>' if len(rows) > 40 else "")
+                        + "</div>", unsafe_allow_html=True)
+                elif view == "내정보" and user:
+                    sub_head("내 정보", "프로필 · 결제 · 계정")
+                    c1, c2 = st.columns(2)
+                    c1.button("내 모집 보기", use_container_width=True, on_click=go, args=(PAGES[3],), kwargs={"only_mine": True})
+                    c2.button("로그아웃", key="home_logout", use_container_width=True, on_click=logout)
+                    with st.form("profile", border=False):
+                        st.markdown('<div class="fh">기본 정보</div>', unsafe_allow_html=True)
+                        st.text_input("표시 이름", my_nick, key="pf_nick", max_chars=20, help="모집과 정산에 보이는 이름이에요")
+                        st.markdown('<div class="fh">결제 · 정산</div>', unsafe_allow_html=True)
+                        st.text_input("토스 아이디", profile.get("toss", ""), key="pf_toss", placeholder="toss.me/ 뒤에 오는 아이디")
+                        st.text_input("카카오페이 송금 링크", profile.get("kakao", ""), key="pf_kakao", placeholder="https://qr.kakaopay.com/…",
+                                      help="카카오페이 → 송금 → 송금코드 → 링크 복사")
+                        st.radio("기본 정산 방식", ["메뉴별", "N빵"], key="pf_split", horizontal=True,
+                                 index=1 if profile.get("split") == "N빵" else 0, help="내가 방장인 모집의 정산 화면에 먼저 선택돼요")
+                        st.markdown('<div class="fh">내 취향</div>', unsafe_allow_html=True)
+                        a, b = st.columns(2)
+                        a.selectbox("기본 예산", list(BUDGETS), key="pf_budget", index=list(BUDGETS).index(profile.get("budget", "1만원")))
+                        b.selectbox("자주 가는 곳", WHERES, key="pf_where", index=WHERES.index(profile.get("where", "전체")))
+                        st.text_input("못 먹는 재료", profile.get("avoid", ""), key="pf_avoid", max_chars=60, placeholder="예: 해산물, 오이")
+                        st.form_submit_button("저장", type="primary", use_container_width=True, on_click=save_profile)
+                    st.caption("저장한 예산·위치·못 먹는 재료는 추천과 고르기에 미리 채워져요.")
+                    account_section()
+                    st.markdown('<div class="fh">내 정보 삭제</div>', unsafe_allow_html=True)
+                    sure = st.checkbox("프로필·송금 정보와 참여 중인 모집에서 나를 지울게요 (되돌릴 수 없어요)", key="del_me_sure")
+                    st.button("내 정보 삭제하고 로그아웃", disabled=not sure, use_container_width=True,
+                              on_click=lambda: (act(delete_me, me), logout()))
+                    st.caption("카카오 연결까지 끊으려면 카카오톡 → 설정 → 카카오계정 → 연결된 서비스 관리에서 이 앱을 해제하세요.")
+
+                else:
+                    home_to()
+                    st.rerun()
 
     # =============== 🗺️ 지도 + 키오스크 ===============
     elif page == PAGES[1]:
+        # 지도 앱처럼: 지도가 화면 전체 바탕, 위에 검색창, 핀을 누르면 아래 시트에 메뉴 (메뉴바는 그 위에 떠 있음)
         geo = json.loads(GEO_FILE.read_text("utf-8")) if GEO_FILE.exists() else {}
         pnames = list(places)
+        v = ss.get("mapc")
+        if isinstance(v, dict) and v.get("n") != ss.get("mapc_seen"):  # 핀을 눌렀거나(이름) 빈 곳을 눌렀음("")
+            ss.mapc_seen = v.get("n")
+            if v.get("pick") in pnames:
+                ss.map_sel = ss._map_sel = v["pick"]
+            elif v.get("pick") == "":
+                ss.map_sel, ss._map_sel = None, None
         if "map_sel" not in ss and ss.get("_map_sel") in pnames:  # 다른 탭 다녀와도 고른 식당 유지
             ss.map_sel = ss._map_sel
+        with st.container(key="map_bg"):
+            try:
+                campus_map(data=map_data(rs, geo, DATA), focus=ss.get("map_sel"), key="mapc", default=None)
+            except Exception:  # shortcut: 컴포넌트를 못 띄우는 환경(pyarrow 없음)에선 지도만 건너뜀
+                pass
 
         def place_label(p):
             r = places[p][0]
             kind = f"푸드코트 · {len(places[p])}개 매장" if r.get("court") else r["category"]
             return f"{p} · {kind} · {r.get('gate') or r['where']}"
 
-        sel = st.selectbox("식당", pnames, key="map_sel", index=None, placeholder="식당을 고르거나 지도에서 핀을 눌러보세요",
-                           format_func=place_label, label_visibility="collapsed",
-                           on_change=lambda: ss.__setitem__("_map_sel", ss.map_sel))
-        components.html(map_html(rs, geo, DATA, visits, sel), height=430 if sel else 520)
-        st.caption("© OpenStreetMap contributors · 식당 위치: 카카오 로컬 API")
+        with st.container(key="map_top"):
+            sel = st.selectbox("식당", pnames, key="map_sel", index=None, placeholder="식당·푸드코트 검색",
+                               format_func=place_label, label_visibility="collapsed",
+                               on_change=lambda: ss.__setitem__("_map_sel", ss.map_sel))
+        if sel or ss.tray:
+            with st.container(key="map_sheet"):
+                if sel:
+                    st.button("✕", key="map_close", help="닫기",
+                              on_click=lambda: (ss.__setitem__("map_sel", None), ss.__setitem__("_map_sel", None)))
+                    members = places[sel]
+                    r0 = members[0]
+                    info = " · ".join(f"{v}" for k, v in (r0.get("info") or {}).items() if k in ("위치", "운영시간"))
+                    st.markdown(f'<div class="card"><div class="place">{e(sel)}{" 푸드코트" if r0.get("court") else ""}</div>'
+                                f'<div style="margin-top:6px"><span class="chip brand">{e(r0["category"])}</span>'
+                                f'<span class="chip">{e(r0.get("gate") or r0["where"])}</span>'
+                                + (f'<span class="chip">매장 {len(members)}곳</span>' if r0.get("court") else "")
+                                + f'</div><div class="s" style="margin-top:8px;font-size:12px;color:var(--muted)">{e(info)}</div>'
+                                f'<div class="crowdrow">{crowd_html(r0)}</div></div>',
+                                unsafe_allow_html=True)
+                    if r0.get("court"):
+                        stall = chips_radio("매장", [m["name"] for m in members], key=f"stall_{sel}")
+                        r = by_name[stall]
+                    else:
+                        r = r0
+                    groups = by_type(r["menus"])
+                    t = chips_radio("종류", ["전체"] + list(groups), key=f"type_{r['name']}") if len(groups) > 1 else "전체"
+                    ms = r["menus"] if t == "전체" else groups[t]
+                    menu_game(r, "mapm")
+                    section(f"{r['name']} 메뉴", f"{len(ms)}개 · 눌러서 담기 · {r.get('price_source', '')}")
+                    with st.container():
+                        st.markdown('<span class="kiosk-marker"></span>', unsafe_allow_html=True)
+                        for i in range(0, len(ms), 3):
+                            for col, m in zip(st.columns(3), ms[i:i + 3]):
+                                q_ = ss.tray.get(f"{r['name']}|{m['name']}", {}).get("qty", 0)
+                                col.button(f"**{m['name']}**\n\n*{won(m['price'])}*" + (f" `{q_}개`" if q_ else ""),
+                                           key=f"k|{r['name']}|{m['name']}", on_click=tray_add, args=(ss.tray, r, m),
+                                           use_container_width=True)
+                    c1, c2 = st.columns(2)
+                    c1.link_button("길찾기", route_url(r), use_container_width=True)
+                    c2.button("메뉴 안 고르고 결정", key="decide_plain", on_click=decide, args=([r["name"]],), use_container_width=True)
 
-        if sel:
-            members = places[sel]
-            r0 = members[0]
-            info = " · ".join(f"{v}" for k, v in (r0.get("info") or {}).items() if k in ("위치", "운영시간"))
-            st.markdown(f'<div class="card"><div class="place">{e(sel)}{" 푸드코트" if r0.get("court") else ""}</div>'
-                        f'<div style="margin-top:6px"><span class="chip brand">{e(r0["category"])}</span>'
-                        f'<span class="chip">{e(r0.get("gate") or r0["where"])}</span>'
-                        + (f'<span class="chip">매장 {len(members)}곳</span>' if r0.get("court") else "")
-                        + f'</div><div class="s" style="margin-top:8px;font-size:12px;color:var(--muted)">{e(info)}</div>'
-                        f'<div class="crowdrow">{crowd_html(r0)}</div></div>',
-                        unsafe_allow_html=True)
-            if r0.get("court"):
-                stall = chips_radio("매장", [m["name"] for m in members], key=f"stall_{sel}")
-                r = by_name[stall]
-            else:
-                r = r0
-            groups = by_type(r["menus"])
-            t = chips_radio("종류", ["전체"] + list(groups), key=f"type_{r['name']}") if len(groups) > 1 else "전체"
-            ms = r["menus"] if t == "전체" else groups[t]
-            menu_game(r, "mapm")
-            section(f"{r['name']} 메뉴", f"{len(ms)}개 · 눌러서 담기 · {r.get('price_source', '')}")
-            with st.container():
-                st.markdown('<span class="kiosk-marker"></span>', unsafe_allow_html=True)
-                for i in range(0, len(ms), 3):
-                    for col, m in zip(st.columns(3), ms[i:i + 3]):
-                        q_ = ss.tray.get(f"{r['name']}|{m['name']}", {}).get("qty", 0)
-                        col.button(f"**{m['name']}**\n\n*{won(m['price'])}*" + (f" `{q_}개`" if q_ else ""),
-                                   key=f"k|{r['name']}|{m['name']}", on_click=tray_add, args=(ss.tray, r, m),
-                                   use_container_width=True)
-            c1, c2 = st.columns(2)
-            c1.link_button("길찾기", route_url(r), use_container_width=True)
-            c2.button("메뉴 안 고르고 결정", key="decide_plain", on_click=decide, args=([r["name"]],), use_container_width=True)
+                if ss.tray:  # 담은 메뉴 (식당 상관없이 유지)
+                    total, unknown = tray_total(ss.tray)
+                    n_items = sum(i["qty"] for i in ss.tray.values())
+                    st.markdown(f'<a class="traybar" href="#tray" target="_self">{n_items}개 · {total:,}원{"+" if unknown else ""}'
+                                f'<b>담은 메뉴 보기 ›</b></a>', unsafe_allow_html=True)
+                    with st.container():
+                        st.markdown(f'<span class="tray-marker" id="tray"></span><div class="sec" style="margin-top:0">담은 메뉴'
+                                    f'<small>{sum(i["qty"] for i in ss.tray.values())}개</small></div>', unsafe_allow_html=True)
+                        for k, it in list(ss.tray.items()):
+                            a, b, c, d = st.columns([6, 1, 1, 1])
+                            a.markdown(f'<div class="n" style="font-weight:600;color:#191F28">{e(it["menu"].split(" (")[0])}</div>'
+                                       f'<div style="font-size:12px;color:var(--muted)">{e(it["label"])} · {won(it["price"])}</div>',
+                                       unsafe_allow_html=True)
+                            b.button("−", key=f"t-{k}", on_click=tray_add, args=(ss.tray, by_name[it["rest"]], {"name": it["menu"], "price": it["price"]}, -1))
+                            c.markdown(f'<div style="text-align:center;font-weight:800;padding-top:6px">{it["qty"]}</div>', unsafe_allow_html=True)
+                            d.button("+", key=f"t+{k}", on_click=tray_add, args=(ss.tray, by_name[it["rest"]], {"name": it["menu"], "price": it["price"]}))
+                        st.markdown(f'<div class="row" style="border:none"><span class="n">합계</span><span class="p" style="font-size:20px;color:var(--ink)">'
+                                    f'{total:,}원{" + 가격 미확인" if unknown else ""}</span></div>', unsafe_allow_html=True)
+                        c1, c2, c3 = st.columns([1, 2, 2])
+                        c1.button("비우기", on_click=lambda: ss.tray.clear(), use_container_width=True)
+                        rest_names = [i["rest"] for i in ss.tray.values()]
+                        c2.button("이걸로 결정", type="primary", on_click=decide, args=(rest_names,), use_container_width=True)
+                        c3.button("같이 먹을 사람", use_container_width=True, on_click=go,
+                                  args=(PAGES[3],), kwargs={"party_place": rest_names[0], "my_menu": tray_text(ss.tray)})
 
-        if ss.tray:  # 담은 메뉴 (식당 상관없이 유지)
-            total, unknown = tray_total(ss.tray)
-            n_items = sum(i["qty"] for i in ss.tray.values())
-            st.markdown(f'<a class="traybar" href="#tray" target="_self">{n_items}개 · {total:,}원{"+" if unknown else ""}'
-                        f'<b>담은 메뉴 보기 ›</b></a>', unsafe_allow_html=True)
-            with st.container():
-                st.markdown(f'<span class="tray-marker" id="tray"></span><div class="sec" style="margin-top:0">담은 메뉴'
-                            f'<small>{sum(i["qty"] for i in ss.tray.values())}개</small></div>', unsafe_allow_html=True)
-                for k, it in list(ss.tray.items()):
-                    a, b, c, d = st.columns([6, 1, 1, 1])
-                    a.markdown(f'<div class="n" style="font-weight:600;color:#191F28">{e(it["menu"].split(" (")[0])}</div>'
-                               f'<div style="font-size:12px;color:var(--muted)">{e(it["label"])} · {won(it["price"])}</div>',
-                               unsafe_allow_html=True)
-                    b.button("−", key=f"t-{k}", on_click=tray_add, args=(ss.tray, by_name[it["rest"]], {"name": it["menu"], "price": it["price"]}, -1))
-                    c.markdown(f'<div style="text-align:center;font-weight:800;padding-top:6px">{it["qty"]}</div>', unsafe_allow_html=True)
-                    d.button("+", key=f"t+{k}", on_click=tray_add, args=(ss.tray, by_name[it["rest"]], {"name": it["menu"], "price": it["price"]}))
-                st.markdown(f'<div class="row" style="border:none"><span class="n">합계</span><span class="p" style="font-size:20px;color:var(--ink)">'
-                            f'{total:,}원{" + 가격 미확인" if unknown else ""}</span></div>', unsafe_allow_html=True)
-                c1, c2, c3 = st.columns([1, 2, 2])
-                c1.button("비우기", on_click=lambda: ss.tray.clear(), use_container_width=True)
-                rest_names = [i["rest"] for i in ss.tray.values()]
-                c2.button("이걸로 결정", type="primary", on_click=decide, args=(rest_names,), use_container_width=True)
-                c3.button("같이 먹을 사람", use_container_width=True, on_click=go,
-                          args=(PAGES[3],), kwargs={"party_place": rest_names[0], "my_menu": tray_text(ss.tray)})
 
     # =============== 고르기: 배달앱처럼 필터 칩 → 식당 목록 → 누르면 메뉴·결정 ===============
     elif page == PAGES[2]:
@@ -1797,27 +1998,33 @@ def main():
                           key="mode_near", use_container_width=True, on_click=lambda: ss.__setitem__("pk_mode", "근처"))
                 st.button(f"**오늘은 배달**\n\n경기대에서 3km 안, 배달 가능한 음식점 {len(DELIVERY):,}곳에서 골라요",
                           key="mode_dl", use_container_width=True, on_click=lambda: ss.__setitem__("pk_mode", "배달"))
-        elif mode == "배달":
-            page_head("오늘은 배달", f"경기대에서 3km 안 음식점 {len(DELIVERY):,}곳 · 카카오맵 기준")
+        elif mode == "배달":  # 조건은 접어 두고 → 게임 → 결과(게임 바로 아래) → 목록
             st.button("← 근처에서 먹기로 바꾸기", key="mode_back_dl", on_click=lambda: ss.pop("pk_mode", None))
-            dcat = chips_radio("종류", ["전체"] + [c for c in CATS if c != "학식"], key="dl_cat", scroll=True)
-            dist_lbl = chips_radio("거리", ["1km 안", "2km 안", "3km 안"], key="dl_dist")
+            page_head("오늘은 배달", "게임으로 정하고 바로 주문해요")
+            with st.container(key="dl_filters"):
+                summary = " · ".join(x for x in (ss.get("dl_cat", "전체"), ss.get("dl_dist", "1km 안")) if x != "전체")
+                with st.expander(f"조건: {summary}"):
+                    dcat = chips_radio("종류", ["전체"] + [c for c in CATS if c != "학식"], key="dl_cat", scroll=True)
+                    dist_lbl = chips_radio("거리", ["1km 안", "2km 안", "3km 안"], key="dl_dist")
             dl = delivery_list(DELIVERY, dcat, {"1km 안": 1000, "2km 안": 2000, "3km 안": 3000}[dist_lbl])
             if ss.get("dl_filter") != (dcat, dist_lbl):  # 조건 바뀌면 다시 20곳부터
                 ss.dl_filter, ss.dl_n, ss.dl_pick = (dcat, dist_lbl), 20, None
-            a_, b_ = st.columns([3, 1])
-            a_.markdown(f'<div class="sec" style="margin-top:14px">{len(dl):,}곳<small>가까운 순</small></div>', unsafe_allow_html=True)
-            if b_.button("랜덤", key="dl_rand", disabled=not dl, use_container_width=True):
-                ss.dl_pick = random.choice(dl)
-            won_ = game_panel([(n, n) for n in dict.fromkeys(r["name"] for r in dl)], "dlg")
+            won_, spot = game_panel([(n, n) for n in dict.fromkeys(r["name"] for r in dl)], "dlg", always=True)
             if won_ is not None:  # "" = 새 판 시작 → 지난 결과 숨김
                 ss.dl_pick = next(r for r in dl if r["name"] == won_) if won_ else None
             pick = ss.get("dl_pick")
             if pick:
-                st.markdown(f'<div class="result"><div class="k">오늘은 이거 시켜요</div><div class="n">{e(pick["name"])}</div>'
-                            f'<div style="margin-top:6px"><span class="chip brand">{e(pick["sub"] or pick["category"])}</span>'
-                            f'<span class="chip">{pick["dist"] / 1000:.1f}km</span></div></div>', unsafe_allow_html=True)
-                st.link_button("카카오맵에서 메뉴·전화 보기", pick["url"], type="primary", use_container_width=True)
+                with spot or st.container():
+                    st.markdown(f'<div class="result"><div class="k">오늘은 이거 시켜요</div><div class="n">{e(pick["name"])}</div>'
+                                f'<div style="margin-top:6px"><span class="chip brand">{e(pick["sub"] or pick["category"])}</span>'
+                                f'<span class="chip">{pick["dist"] / 1000:.1f}km</span></div></div>', unsafe_allow_html=True)
+                    c1, c2 = st.columns(2)
+                    c1.link_button("지도에서 보기", map_url(pick), use_container_width=True)
+                    c2.link_button("배달 주문 · 전화", pick["url"], type="primary", use_container_width=True)
+            a_, b_ = st.columns([3, 1])
+            a_.markdown(f'<div class="sec" style="margin-top:14px">{len(dl):,}곳<small>가까운 순</small></div>', unsafe_allow_html=True)
+            b_.button("랜덤", key="dl_rand", disabled=not dl, use_container_width=True,
+                      on_click=lambda: ss.__setitem__("dl_pick", random.choice(dl)))
             if not dl:
                 st.markdown('<div class="card empty">조건에 맞는 음식점이 없어요.<br>거리를 넓혀보세요.</div>', unsafe_allow_html=True)
             else:
@@ -1830,45 +2037,49 @@ def main():
                     st.button(f"더 보기 ({len(dl) - ss.dl_n:,}곳 남음)", key="dl_more", use_container_width=True,
                               on_click=lambda: ss.__setitem__("dl_n", ss.dl_n + 20))
             st.caption("메뉴와 가격은 카카오맵·배달앱에서 확인하세요. 실제 배달 가능 여부는 가게마다 달라요.")
-        else:
+        else:  # 근처: 조건은 접어 두고 → 게임 → 결과(게임 바로 아래) → 목록
             st.button("← 배달로 바꾸기", key="mode_back_near", on_click=lambda: ss.pop("pk_mode", None))
-            page_head("고르기", "종류와 예산을 정하면 갈 만한 곳만 추려 드려요")
+            page_head("근처에서 먹어요", "게임으로 정하고, 메뉴까지 골라요")
             ss.setdefault("pk_budget", "1만원")
-            with st.container(key="pk_filters"):  # 필터 3줄은 접어 두고 요약 한 줄만 (고를 것이 많으면 결정이 느려짐)
+            ate = recent_places(state, me, today()) if me else set()
+            with st.container(key="pk_filters"):  # 필터는 접어 두고 요약 한 줄만 (고를 것이 많으면 결정이 느려짐)
                 summary = " · ".join(x for x in (ss.get("pk_cat", "전체"), ss.get("pk_where", "전체"), ss.pk_budget) if x != "전체")
-                with st.expander(f"조건: {summary or '전체'}"):
+                with st.expander(f"조건: {summary or '전체'}" + (" · 최근 간 곳 빼기" if ss.get("pk_fresh") and ate else "")):
                     cat = chips_radio("종류", ["전체"] + CATS, key="pk_cat", scroll=True)
                     where = chips_radio("위치", WHERES, key="pk_where")
                     budget_lbl = chips_radio("예산", list(BUDGETS), key="pk_budget", scroll=True)
+                    fresh = bool(ate) and st.toggle(f"최근 3일 간 곳 빼기 ({len(ate)}곳)", key="pk_fresh")
             lst = pick_list(rs, cat, where, BUDGETS[budget_lbl])
-            ate = recent_places(state, me, today()) if me else set()
-            if ate and st.toggle(f"최근 3일 간 곳 빼기 ({len(ate)}곳)", key="pk_fresh"):
+            if fresh:
                 lst = [(r, ms) for r, ms in lst if r["name"] not in ate]
             if ss.get("pk_filter") != (cat, where, budget_lbl):  # 조건 바뀌면 다시 20곳부터
                 ss.pk_filter, ss.pk_n = (cat, where, budget_lbl), 20
-            a, b = st.columns([3, 1])
-            a.markdown(f'<div class="sec" style="margin-top:14px">{len(lst)}곳<small>싼 메뉴 순</small></div>', unsafe_allow_html=True)
-            if b.button("랜덤", disabled=not lst, use_container_width=True):
-                i = random.randrange(len(lst))
-                ss.pk_sel, ss.pk_n = lst[i][0]["name"], max(ss.pk_n, i + 1)  # 뽑힌 곳이 목록 밖이면 거기까지 펼침
-            won_ = game_panel([(r["name"], label(r)) for r, _ in lst], "pkg")
+            won_, spot = game_panel([(r["name"], label(r)) for r, _ in lst], "pkg", always=True)
             if won_:
                 i = next(k for k, (r, _) in enumerate(lst) if r["name"] == won_)
                 ss.pk_sel, ss.pk_n, ss.pkg_won = won_, max(ss.pk_n, i + 1), won_
             elif won_ == "":  # 새 판 시작 → 지난 결과 숨김
                 ss.pkg_won = None
-            game_card = bool(ss.get("pkg_on") and ss.get("pkg_won") in by_name and ss.get("pkg_won") == ss.get("pk_sel"))
+            game_card = ss.get("pkg_won") in by_name and ss.get("pkg_won") == ss.get("pk_sel")
             if game_card:
                 wr = by_name[ss.pkg_won]
-                st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(label(wr))}</div>'
-                            f'<div style="margin-top:6px"><span class="chip brand">{e(wr["category"])}</span>'
-                            f'<span class="chip">{e(wr.get("gate") or wr["where"])}</span></div></div>', unsafe_allow_html=True)
-                c1, c2, c3 = st.columns(3)
-                c1.button("메뉴판", key="pkg_menu", on_click=open_menu, args=(wr["name"],), use_container_width=True)
-                c2.button("여기로 결정", key="pkg_ok", on_click=decide, args=([wr["name"]],), use_container_width=True, type="primary")
-                c3.button("같이 먹기", key="pkg_party", use_container_width=True,
-                          on_click=go, args=(PAGES[3],), kwargs={"party_place": wr["name"]})
-                menu_game(wr, "pkm", BUDGETS[budget_lbl])
+                with spot or st.container():
+                    st.markdown(f'<div class="result"><div class="k">게임이 골랐어요</div><div class="n">{e(label(wr))}</div>'
+                                f'<div style="margin-top:6px"><span class="chip brand">{e(wr["category"])}</span>'
+                                f'<span class="chip">{e(wr.get("gate") or wr["where"])}</span></div></div>', unsafe_allow_html=True)
+                    c1, c2, c3 = st.columns(3)
+                    c1.button("지도·메뉴판", key="pkg_menu", on_click=open_menu, args=(wr["name"],), use_container_width=True)
+                    c2.button("여기로 결정", key="pkg_ok", on_click=decide, args=([wr["name"]],), use_container_width=True, type="primary")
+                    c3.button("같이 먹기", key="pkg_party", use_container_width=True,
+                              on_click=go, args=(PAGES[3],), kwargs={"party_place": wr["name"]})
+                    if wr["name"] in ORDER_URL:
+                        st.link_button("배달 주문 · 전화", ORDER_URL[wr["name"]], use_container_width=True)
+                    menu_game(wr, "pkm", BUDGETS[budget_lbl])
+            a, b = st.columns([3, 1])
+            a.markdown(f'<div class="sec" style="margin-top:14px">{len(lst)}곳<small>싼 메뉴 순</small></div>', unsafe_allow_html=True)
+            if b.button("랜덤", disabled=not lst, use_container_width=True):
+                i = random.randrange(len(lst))
+                ss.pk_sel, ss.pk_n = lst[i][0]["name"], max(ss.pk_n, i + 1)  # 뽑힌 곳이 목록 밖이면 거기까지 펼침
             if not lst:
                 st.markdown('<div class="card empty">조건에 맞는 식당이 없어요.<br>예산을 올리거나 위치를 전체로 바꿔보세요.</div>',
                             unsafe_allow_html=True)

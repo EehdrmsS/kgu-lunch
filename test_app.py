@@ -37,14 +37,13 @@ assert app.price_range([{"price": None}]) == "가격 미확인" and app.price_ra
 import json
 geo = json.loads(app.GEO_FILE.read_text("utf-8"))
 assert len(geo["campus"]) > 10 and any(b["name"] == "감성코어" for b in geo["buildings"])
-mh = app.map_html(rs, geo, app.DATA, {}, "감성코어 식당")
-payload = json.loads(mh.split("const D=")[1].split(";\nconst map")[0].replace("<\\/", "</"))
+payload = app.map_data(rs, geo, app.DATA)
 places = app.place_groups(rs)
-assert len(payload["pins"]) == len(places) and payload["focus"] == "감성코어 식당"
+assert [p["n"] for p in payload["pins"]] == [n for n, _ in places] and "경슐랭" in {p["n"] for p in payload["pins"]}  # 푸드코트는 핀 하나
 assert all(c in app.CAT_COLORS for c in {p["c"] for p in payload["pins"]})
-esq_pop = next(p["pop"] for p in payload["pins"] if p["n"] == "E-스퀘어 스퀘어식당")
-assert all(m["name"] in esq_pop for m in esq["menus"])
-assert "<tr class=g>" in esq_pop  # 종류별 묶음 머리줄
+json.dumps(payload)  # 컴포넌트로 넘길 수 있어야 함
+map_js = (app.DIR / "campus_map" / "index.html").read_text("utf-8")
+assert "esc(p.n)" in map_js and "esc(g.name)" in map_js  # 식당·문 이름은 이스케이프해서 그림
 
 # 푸드코트: 경슐랭 매장 5곳이 핀 하나로, 팝업에 매장별 접이식 칸
 stalls = [r for r in rs if r.get("court") == "경슐랭"]
@@ -52,13 +51,8 @@ assert [r["name"] for r in stalls] == ["위델가", "만권화밥", "숑숑돈�
 assert all(len(r["menus"]) > 10 for r in stalls)
 court = dict(places)["경슐랭"]
 assert len(court) == 5
-kpop = next(p["pop"] for p in payload["pins"] if p["n"] == "경슐랭")
-assert kpop.count("<details>") == 5 and "숑숑카츠" in kpop and "버거&amp;타코" in kpop
 assert app.label(stalls[0]) == "경슐랭 · 위델가" and app.label(esq) == "E-스퀘어 스퀘어식당"
 assert list(app.by_type([{"name": "a", "type": "면류"}, {"name": "b"}, {"name": "c", "type": "면류"}])) == ["면류", "메뉴"]
-evil = app.map_html([{"name": "</script><b>x", "category": "학식", "where": "교내", "lat": 1, "lng": 2,
-                      "menus": [{"name": "<img onerror=1>", "price": None}]}], {}, app.DATA)
-assert "</script><b>" not in evil and "<img onerror" not in evil
 
 # 카테고리 보정 (prices.json)
 cat = {r["name"]: r["category"] for r in rs}
@@ -194,6 +188,13 @@ no_pork = names(allm(no_words=["돼지고기"]))
 assert not {"숑숑카츠", "돈까스", "제육덮밥", "스팸마요덮밥", "순대국"} & no_pork
 assert "치킨까스(140g)" in no_pork and "직화제육덮밥" not in no_pork
 assert "우삼겹 짬뽕라면" in no_pork  # '우삼겹'은 소고기라 돼지고기 거르기에선 남음
+# '고기'라고만 적어도 소·돼지·닭 전부 (+ 고기집 이름) 빠짐. 문장으로 적어도 됨
+no_meat = names(allm(no_words=["고기"]))
+for meat in ["우삼겹 짬뽕라면", "경양식돈까스", "곰탕세트(보통+만두2)", "빅치킨마요", "한우소머리국밥", "직화제육덮밥", "치킨까스(140g)", "맑은돼지곰탕(보통)"]:
+    assert meat not in no_meat, meat
+assert {"오징어덮밥", "물막국수", "토마토파스타"} <= no_meat
+assert names(allm(no_words="고기는 빼고".split())) == no_meat == names(allm(no_words=["육류"]))
+assert not any("무한대패" in r["name"] for r, *_ in allm(no_words=["고기"]))
 # 주변 식당(메뉴 모름)은 식당 이름으로 거름: '닭' 빼면 숯닭집이 빠짐
 assert not any("숯닭" in r["name"] for r, *_ in allm(no_words=["닭"]))
 # 오늘 학식은 제목에 안 보이는 반찬까지 봄
@@ -437,4 +438,19 @@ r_ = {"menus": [{"name": "돈까스", "price": 8000, "type": "식사"}, {"name":
                 {"name": "제육", "price": None}, {"name": "스테이크", "price": 15000}]}
 assert [m["name"] for m in app.menu_pool(r_, 10000)] == ["돈까스", "제육"]
 assert len(app.menu_pool({"menus": r_["menus"][:2]}, 10000)) == 2  # 한 끼 메뉴가 1개뿐 → 전체에서
+# 추천받기 채팅 말풍선 글, 지도·배달 주문 링크
+assert app.rec_said("rec_budget", "상관없음") == "상관없어요" and app.rec_said("rec_where", "정문") == "정문에서"
+assert app.rec_said("rec_types", []) == "다 괜찮아요" and app.rec_said("rec_words", " 오이 ") == "오이 빼고" == app.rec_said("rec_words", "오이 빼고")
+assert app.rec_said("rec_how", "배달") == "배달시킬래요" and [k for k, _ in app.rec_qs("배달")] == ["rec_how", "rec_types", "rec_words"]
+assert len(app.rec_qs("가서 먹기")) == len(app.REC_QS)
+# 배달 추천: 2km 안, 뺀 종류·재료(가게 이름·세부 종류로) 거르고, 가까운 순 + 무작위 조금
+ds = app.recommend_delivery(app.DELIVERY, ["중식"], ["고기"], limit=999)
+assert ds and all(d["dist"] <= 2000 and d["category"] != "중식" for d in ds)
+assert not any(w in d["sub"] or w in d["name"] for d in ds for w in ("육류", "고기", "치킨", "삼겹", "족발", "곱창", "갈비"))
+assert any(d["sub"] == "육류,고기" for d in app.recommend_delivery(app.DELIVERY, limit=999))
+assert [d["dist"] for d in app.recommend_delivery(app.DELIVERY)] == sorted(d["dist"] for d in app.recommend_delivery(app.DELIVERY))
+import random as _r2
+assert app.recommend_delivery(app.DELIVERY, jitter=_r2.Random(1)) != app.recommend_delivery(app.DELIVERY, jitter=_r2.Random(2))
+assert app.map_url({"name": "a b", "lat": 1, "lng": 2}) == "https://map.kakao.com/link/map/a%20b,1,2"
+assert app.ORDER_URL and all(u.startswith("http") for u in app.ORDER_URL.values())
 print("ok")

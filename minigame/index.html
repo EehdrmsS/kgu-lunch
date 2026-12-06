@@ -37,7 +37,7 @@ const over = document.getElementById("over"), go = document.getElementById("go")
 const COLORS = ["#FFD6C2", "#FFE7A8", "#C8EBD5", "#CFE3FF", "#E2D9FF", "#FAD4E8", "#C9EFEA", "#F3DCC4"];
 const INK = "#191F28", EDGE = "#4E5968", BRAND = "#C94A16";
 const SLOW = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let ids = [], names = [], game = "", sig = "", W = 320, H = 300, raf = 0, done = false;
+let ids = [], names = [], allIds = [], allNames = [], game = "", sig = "", W = 320, H = 300, raf = 0, done = false;
 
 const rnd = (n) => Math.floor(Math.random() * n);
 const short = (s, n = 7) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -77,7 +77,6 @@ function label(text, x, y, color = "#fff", size = 12, align = "center") {
   ctx.fillStyle = color; ctx.font = `700 ${size}px Pretendard, 'Malgun Gothic', sans-serif`;
   ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillText(text, x, y);
 }
-function upright(ang) { ctx.rotate(Math.cos(ang) < 0 ? ang + Math.PI : ang); }  // 왼쪽 칸 글자가 거꾸로 서지 않게
 function circle(x, y, r, fill, stroke) {
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
@@ -94,9 +93,8 @@ const wheel = {
       const a = this.rot + i * seg;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a, a + seg); ctx.closePath();
       ctx.fillStyle = COLORS[i % 8]; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.save(); ctx.translate(cx, cy); upright(a + seg / 2);
-      const L = Math.cos(a + seg / 2) < 0;
-      label(short(names[i], 8), L ? -(R - 12) : R - 12, 0, INK, 12, L ? "left" : "right"); ctx.restore();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a + seg / 2);  // 글자는 칸과 함께 돌고, 도중에 뒤집히지 않음
+      label(short(names[i], 8), R - 12, 0, INK, 12, "right"); ctx.restore();
     }
     circle(cx, cy, 18, "#fff"); circle(cx, cy, 7, "#191F28");
     ctx.beginPath(); ctx.moveTo(cx - 11, 8); ctx.lineTo(cx + 11, 8); ctx.lineTo(cx, 30); ctx.closePath();
@@ -122,25 +120,50 @@ const roulette = {
       const a = this.rot + i * seg;
       ctx.beginPath(); ctx.arc(cx, cy, r1, a, a + seg); ctx.arc(cx, cy, r2, a + seg, a, true); ctx.closePath();
       ctx.fillStyle = COLORS[i % 8]; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.save(); ctx.translate(cx, cy); upright(a + seg / 2);
-      label(short(names[i], 6), (Math.cos(a + seg / 2) < 0 ? -1 : 1) * (r1 + r2) / 2, 0, INK, 10); ctx.restore();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a + seg / 2);
+      label(short(names[i], 6), (r1 + r2) / 2, 0, INK, 10); ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2;  // 칸 사이 칸막이 (공이 걸리는 곳)
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * (R - 2), cy + Math.sin(a) * (R - 2)); ctx.stroke();
     }
     circle(cx, cy, r2, "#fff"); circle(cx, cy, 16, "#D0D5DD");
-    if (this.ball) {
-      const [ba, br] = this.ball;
-      ctx.lineWidth = 2; circle(cx + Math.cos(ba) * br, cy + Math.sin(ba) * br, 6, "#fff", EDGE);
+    if (this.ball) {  // 그림자 + 흰 공 + 반짝임
+      const [ba, br] = this.ball, bx = cx + Math.cos(ba) * br, by = cy + Math.sin(ba) * br;
+      circle(bx + 1.5, by + 2, 6.5, "rgba(0,0,0,.18)");
+      ctx.lineWidth = 1.2; circle(bx, by, 6.5, "#fff", "#ADB5BD"); circle(bx - 2, by - 2, 2, "#F4F5F7");
     }
   },
   play() {
-    const n = ids.length, seg = Math.PI * 2 / n, win = rnd(n), r1 = 104, r2 = 60;
-    const from = this.rot, turn = 3 * Math.PI, end = from + turn;
-    const bEnd = end + (win + 0.5) * seg, bFrom = bEnd + 14 * Math.PI;
-    animate(dur(5200), (t) => {
-      const e = easeOut(t);
-      this.rot = from + turn * e;
-      const drop = Math.min(1, Math.max(0, (t - 0.55) / 0.3));
-      const bounce = t > 0.85 ? Math.sin((t - 0.85) * 60) * 6 * (1 - t) / 0.15 : 0;
-      this.ball = [bFrom - 14 * Math.PI * e, 124 - (124 - (r1 + r2) / 2) * drop + Math.abs(bounce)];
+    const n = ids.length, seg = Math.PI * 2 / n, win = rnd(n), r1 = 104, r2 = 60, pocket = (r1 + r2) / 2 + 8, rim = 126;
+    // 실제 룰렛처럼: ① 공이 바깥 길을 판과 반대로 돌며 느려짐 → ② 칸으로 떨어져 통통 튀며 미끄러짐 → ③ 칸에 걸려 판과 함께 돎.
+    // 단계가 바뀌는 순간 공 속도가 이어지도록(끊김 없이) ①의 거리 L을 거꾸로 계산해 정확히 고른 칸에 멈추게 함.
+    const from = this.rot, turn = 2.5 * Math.PI, D = 0.55, LOCK = 0.84, T = LOCK - D, e = 0.15;
+    const wheelAt = (t) => from + turn * (1 - Math.pow(1 - t, 2.2));  // 판: 처음부터 끝까지 부드럽게 감속
+    const wheelV = (t) => turn * 2.2 * Math.pow(1 - t, 1.2);
+    const g = (s) => e * s + (1 - e) * (1 - Math.pow(1 - s, 3)) / 3, g1 = g(1);  // ① 속도 1 → e로 줄어듦
+    const c = e / (g1 * D);  // ① 끝 공 속도 = L·c
+    const off = (win + 0.5) * seg + (Math.random() - 0.5) * seg * 0.4;  // 공이 멈출 칸 안 자리 (판 기준)
+    const a0 = this.ball ? this.ball[0] : -Math.PI / 2;
+    // ②는 등감속: 판 기준 이동 = m0·T/2. a0 - L - 판(D) + m0·T/2 ≡ off (mod 2π), m0 = -(L·c) - 판속도(D)
+    const base = a0 - wheelAt(D) - wheelV(D) * T / 2 - off, k1 = 1 + c * T / 2;
+    const j = Math.round((7 * Math.PI * k1 - base) / (2 * Math.PI));  // 공이 바깥을 약 3바퀴 반 돌도록
+    const L = (base + 2 * Math.PI * j) / k1;
+    const p0 = a0 - L - wheelAt(D), m0 = -L * c - wheelV(D), rIn = r1 + 2;
+    animate(dur(6000), (t) => {
+      this.rot = wheelAt(t);
+      let a, r;
+      if (t < D) {
+        const s = t / D;
+        a = a0 - L * g(s) / g1;
+        r = s < 0.7 ? rim : rim - (rim - rIn) * ((s - 0.7) / 0.3) ** 2;  // 느려지면 안쪽으로 굴러 내려옴
+      } else if (t < LOCK) {
+        const k = (t - D) / T;
+        a = this.rot + p0 + m0 * T * (k - k * k / 2);
+        r = pocket + (rIn - pocket) * (1 - k) ** 2 + Math.abs(Math.sin(k * Math.PI * 3)) * 10 * (1 - k) ** 1.5;  // 칸막이에 통통
+      } else {
+        a = this.rot + p0 + m0 * T / 2;
+        r = pocket;
+      }
+      this.ball = [a, r];
       this.draw();
     }, () => finish(win, "공이 멈춘 곳은"));
   },
@@ -406,8 +429,12 @@ const ladder = {
 const GAMES = {"돌림판": wheel, "룰렛": roulette, "핀볼": pinball, "뽑기": gacha,
                "해적룰렛": trapGame("pirate"), "악어이빨": trapGame("croc"), "사다리타기": ladder};
 
-function reset() {
+function reset() {  // 후보가 8개보다 많으면 판마다 8개를 새로 뽑아 그림 → 어느 후보든 뽑힐 확률이 같음
   cancelAnimationFrame(raf);
+  const k = allIds.map((_, i) => i);
+  for (let i = k.length - 1; i > 0; i--) { const j = rnd(i + 1); [k[i], k[j]] = [k[j], k[i]]; }
+  const show = allIds.length > 8 ? k.slice(0, 8) : k.sort((a, b) => a - b);
+  ids = show.map((i) => allIds[i]); names = show.map((i) => allNames[i]);
   done = false; over.innerHTML = "";
   const g = GAMES[game] || wheel;
   size(g.h);
@@ -428,7 +455,7 @@ window.addEventListener("message", (ev) => {
   const a = ev.data.args || {};
   const s = JSON.stringify([a.game, a.ids]);
   if (s === sig) return send("streamlit:setFrameHeight", {height: document.body.scrollHeight});
-  sig = s; game = a.game; ids = (a.ids || []).map(String); names = (a.names || ids).map(String);
+  sig = s; game = a.game; allIds = (a.ids || []).map(String); allNames = (a.names || allIds).map(String);
   reset();
 });
 send("streamlit:componentReady", {apiVersion: 1});
