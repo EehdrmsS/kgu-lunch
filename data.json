@@ -2904,7 +2904,7 @@
     "*특식은넉넉히,반찬은평소보다한가지적게제공합니다!"
    ]
   },
-  "fetched": "2026-12-06"
+  "fetched": "2026-12-07"
  },
  "dorm_weekly": {
   "url": "https://dorm.kyonggi.ac.kr:446/Khostel/mall_main.php?viewform=B0001_foodboard_list&board_no=1",
@@ -23855,6 +23855,17 @@
     "address": "경기 수원시 팔달구 화서문로 32",
     "url": "http://place.map.kakao.com/331094537",
     "dist": 2907
+   },
+   {
+    "name": "가온",
+    "category": "일식·아시안",
+    "sub": "일식",
+    "kind": "일식",
+    "lat": 37.3037104635049,
+    "lng": 127.004101227096,
+    "address": "경기 수원시 장안구 경수대로973번길 18",
+    "url": "http://place.map.kakao.com/1180434101",
+    "dist": 2908
    },
    {
     "name": "깡삼겹",
