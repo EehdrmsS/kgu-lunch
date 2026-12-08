@@ -2904,7 +2904,7 @@
     "*특식은넉넉히,반찬은평소보다한가지적게제공합니다!"
    ]
   },
-  "fetched": "2026-12-07"
+  "fetched": "2026-12-08"
  },
  "dorm_weekly": {
   "url": "https://dorm.kyonggi.ac.kr:446/Khostel/mall_main.php?viewform=B0001_foodboard_list&board_no=1",
@@ -7269,6 +7269,17 @@
     "dist": 1596
    },
    {
+    "name": "광교남원추어탕",
+    "category": "한식",
+    "sub": "추어",
+    "kind": "한식 > 해물,생선 > 추어",
+    "lat": 37.2926500249484,
+    "lng": 127.051245425323,
+    "address": "경기 수원시 영통구 센트럴타운로100번길 20",
+    "url": "http://place.map.kakao.com/105164802",
+    "dist": 1597
+   },
+   {
     "name": "심가네참숯민물장어",
     "category": "한식",
     "sub": "장어",
@@ -8740,17 +8751,6 @@
     "lng": 127.034170987881,
     "address": "경기 수원시 팔달구 월드컵로311번길 11-3",
     "url": "http://place.map.kakao.com/396917166",
-    "dist": 1766
-   },
-   {
-    "name": "정원 우만1호점",
-    "category": "한식",
-    "sub": "한식",
-    "kind": "한식",
-    "lat": 37.28567584221676,
-    "lng": 127.03417098951077,
-    "address": "경기 수원시 팔달구 월드컵로311번길 11-3",
-    "url": "http://place.map.kakao.com/656009673",
     "dist": 1766
    },
    {
@@ -17056,6 +17056,17 @@
     "lng": 127.05775611548998,
     "address": "경기 수원시 영통구 광교중앙로 124",
     "url": "http://place.map.kakao.com/1908068056",
+    "dist": 2571
+   },
+   {
+    "name": "미술계 갤러리아백화점광교점",
+    "category": "패스트푸드",
+    "sub": "치킨",
+    "kind": "치킨",
+    "lat": 37.2852882295871,
+    "lng": 127.057793352855,
+    "address": "경기 수원시 영통구 하동 1017-2",
+    "url": "http://place.map.kakao.com/1456768069",
     "dist": 2571
    },
    {
