@@ -2860,7 +2860,7 @@
   "restaurant": "감성코어",
   "start": "2026-12-07",
   "end": "2026-12-12",
-  "pdf": "https://www.kyonggi.ac.kr/data/WAS_DATA/cmmAtchmnfl/TnRstrntMenu/20261204/20261204123807882_v3Dh.pdf",
+  "pdf": "https://www.kyonggi.ac.kr/data/WAS_DATA/cmmAtchmnfl/TnRstrntMenu/20261209/20261209112849918_W2Pl.pdf",
   "days": {
    "2026-12-07": [
     "쌀밥",
@@ -2880,7 +2880,7 @@
    ],
    "2026-12-09": [
     "쌀밥",
-    "미역국",
+    "오뎅탕",
     "순대볶음",
     "양념두부조림",
     "계절나물",
@@ -2900,11 +2900,10 @@
     "닭곰탕",
     "오징어야채초무침",
     "매콤어묵볶음",
-    "배추김치",
-    "*특식은넉넉히,반찬은평소보다한가지적게제공합니다!"
+    "배추김치"
    ]
   },
-  "fetched": "2026-12-08"
+  "fetched": "2026-12-09"
  },
  "dorm_weekly": {
   "url": "https://dorm.kyonggi.ac.kr:446/Khostel/mall_main.php?viewform=B0001_foodboard_list&board_no=1",
@@ -17026,6 +17025,17 @@
     "dist": 2570
    },
    {
+    "name": "장양시대",
+    "category": "중식",
+    "sub": "중식",
+    "kind": "중식",
+    "lat": 37.2886787575963,
+    "lng": 127.01262601832,
+    "address": "경기 수원시 장안구 팔달로 251",
+    "url": "http://place.map.kakao.com/1443784107",
+    "dist": 2570
+   },
+   {
     "name": "해우리 광교점",
     "category": "한식",
     "sub": "해물,생선",
@@ -17065,7 +17075,7 @@
     "kind": "치킨",
     "lat": 37.2852882295871,
     "lng": 127.057793352855,
-    "address": "경기 수원시 영통구 하동 1017-2",
+    "address": "경기 수원시 영통구 광교중앙로 124",
     "url": "http://place.map.kakao.com/1456768069",
     "dist": 2571
    },
@@ -17430,17 +17440,6 @@
     "lng": 127.024748566295,
     "address": "경기 수원시 팔달구 팔달문로 77",
     "url": "http://place.map.kakao.com/14757588",
-    "dist": 2585
-   },
-   {
-    "name": "덮담 수원팔달점",
-    "category": "한식",
-    "sub": "한식",
-    "kind": "한식",
-    "lat": 37.280125904673284,
-    "lng": 127.02512176025911,
-    "address": "경기 수원시 팔달구 세지로314번길 17-19",
-    "url": "http://place.map.kakao.com/1952546894",
     "dist": 2585
    },
    {
