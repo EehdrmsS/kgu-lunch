@@ -2898,7 +2898,7 @@
     "신정"
    ]
   },
-  "fetched": "2026-12-25"
+  "fetched": "2026-12-28"
  },
  "dorm_weekly": {
   "url": "https://dorm.kyonggi.ac.kr:446/Khostel/mall_main.php?viewform=B0001_foodboard_list&board_no=1",
@@ -4029,17 +4029,6 @@
     "dist": 740
    },
    {
-    "name": "신기칡냉면",
-    "category": "한식",
-    "sub": "냉면",
-    "kind": "한식 > 냉면",
-    "lat": 37.2992806503414,
-    "lng": 127.044851437609,
-    "address": "경기 수원시 영통구 대학1로50번길 11",
-    "url": "http://place.map.kakao.com/564858450",
-    "dist": 740
-   },
-   {
     "name": "고도리비스트로 본점",
     "category": "기타",
     "sub": "퓨전요리",
@@ -4357,6 +4346,17 @@
     "address": "경기 수원시 장안구 창훈로 55",
     "url": "http://place.map.kakao.com/1570428933",
     "dist": 800
+   },
+   {
+    "name": "신기칡냉면",
+    "category": "한식",
+    "sub": "냉면",
+    "kind": "한식 > 냉면",
+    "lat": 37.299424517822786,
+    "lng": 127.04563202024944,
+    "address": "경기 수원시 영통구 대학1로54번길 3",
+    "url": "http://place.map.kakao.com/564858450",
+    "dist": 801
    },
    {
     "name": "자매전집",
@@ -14050,6 +14050,17 @@
     "dist": 2425
    },
    {
+    "name": "스미미",
+    "category": "일식·아시안",
+    "sub": "일식",
+    "kind": "일식",
+    "lat": 37.28718801939969,
+    "lng": 127.01609233000947,
+    "address": "경기 수원시 팔달구 정조로886번길 15",
+    "url": "http://place.map.kakao.com/2001241544",
+    "dist": 2425
+   },
+   {
     "name": "파파존스 KT위즈파크점",
     "category": "양식",
     "sub": "파파존스",
@@ -19319,17 +19330,6 @@
     "dist": 2689
    },
    {
-    "name": "쌀통닭 수원정자점",
-    "category": "패스트푸드",
-    "sub": "쌀통닭",
-    "kind": "치킨 > 쌀통닭",
-    "lat": 37.29547392625683,
-    "lng": 127.00740193027463,
-    "address": "경기 수원시 장안구 송정로90번길 3",
-    "url": "http://place.map.kakao.com/1910756051",
-    "dist": 2689
-   },
-   {
     "name": "아블라",
     "category": "양식",
     "sub": "양식",
@@ -19932,17 +19932,6 @@
     "lng": 127.006105551843,
     "address": "경기 수원시 장안구 경수대로 953",
     "url": "http://place.map.kakao.com/1142801545",
-    "dist": 2727
-   },
-   {
-    "name": "에어홀피자",
-    "category": "양식",
-    "sub": "피자",
-    "kind": "양식 > 피자",
-    "lat": 37.282914318549196,
-    "lng": 127.01662141071061,
-    "address": "경기 수원시 팔달구 정조로 838-1",
-    "url": "http://place.map.kakao.com/1949825700",
     "dist": 2727
    },
    {
